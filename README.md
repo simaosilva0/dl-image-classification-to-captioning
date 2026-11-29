@@ -46,7 +46,8 @@ src/                     code shared by Parts 2 and 3, imported by the scripts
   train.py               skeleton (unchanged): train(), set_seed, count_parameters, get_device
   metrics.py             skeleton (unchanged): accuracy, confusion matrix, BLEU-4, ...
   experiment.py          seeding/determinism, data + train-set stats, optimizer, lr schedule
-  results.py             where results and checkpoints go, loading runs, mean ± std table
+  results.py             where results and checkpoints go, loading runs, mean ± std table, best_run_name
+  plots.py               learning curves (training loss and validation accuracy per epoch)
   part2/                 classification
     models.py            MLP (depth 0 = linear classifier) and build_model(spec); the CNN goes here
     classify.py          run_experiment / run_seeds: config -> train -> test -> save
@@ -56,6 +57,8 @@ scripts/                 run from the repo root
   part2/                 one script per question
     dataset_stats.py     Q2.1 data facts
     example_linear.py    template experiment (linear classifier, untuned SGD)
+    q2_1_lr_search.py    Q2.1: SGD learning-rate search for the linear classifier (6 lrs x 3 seeds)
+    q2_1_report.py       Q2.1: test accuracy of the chosen lr + figures/part2/q2_1_linear_curves.pdf
   part3/
 results/part2/<experiment>/   one JSON per run, committed      (results/part3/ for Part 3)
 figures/part2/                plots for the report, committed  (figures/part3/ for Part 3)
@@ -143,7 +146,7 @@ Sun = Nov 29, Mon = Nov 30, Tue = Dec 1. Tick the boxes as things get pushed.
 ### Simão (Sun and Mon): data and tools
 
 - [x] Sun night: shared repo, loaders and normalization, training script, seeds (0, 1, 2), results format, and a configurable `MLP` class.
-- [ ] Mon: Q2.1: stats (`scripts/part2/dataset_stats.py` already prints them), linear baseline, curves and test accuracy.
+- [x] Mon: Q2.1: stats (`scripts/part2/dataset_stats.py`), linear baseline (`q2_1_lr_search.py`), curves and test accuracy (`q2_1_report.py`). Chosen lr 0.0003: test 26.93 ± 0.90%.
 - [ ] Mon: the one-command Q2.4 script (weights, shift, permutation). Push by Mon night.
 - [ ] Mon, if time allows: Q3.1 and `encode`.
 

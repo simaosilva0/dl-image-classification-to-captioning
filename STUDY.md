@@ -8,7 +8,9 @@ What each part of our code does and why we built it that way, in plain words, so
 4. [Shared training tools](#4-shared-training-tools)
 5. [Training one classifier](#5-training-one-classifier)
 6. [Scripts](#6-scripts)
-7. [Common mistakes](#common-mistakes)
+7. [Learning-curve plots](#7-learning-curve-plots)
+8. [Q2.1: choosing the learning rate and reporting the linear baseline](#8-q21-choosing-the-learning-rate-and-reporting-the-linear-baseline)
+9. [Common mistakes](#common-mistakes)
 
 ## 1. Folder layout
 
@@ -54,6 +56,7 @@ The skeleton files and our shared code live in `src/`, code for one part lives i
 - **One JSON per run**, e.g. `results/part2/q2_1_lr_search/sgd_lr0.01__seed1.json`. Three people can add runs without editing each other's files.
 - **JSONs are committed, checkpoints are not.** The statement forbids submitting model weights, and JSONs are tiny.
 - **Statistics with torch**, because numpy is not allowed.
+- **`best_run_name` picks a winner by mean validation accuracy**, never test, so every search script chooses the same way (see section 8).
 
 ## 4. Shared training tools
 
@@ -99,7 +102,40 @@ Each file in `scripts/` picks a config and runs it, so every number in the repor
 - **`sys.path.insert(0, .../"src")` at the top of each script.** `parents[2]` climbs from `scripts/part2/` to the repo root (`parents[1]` for `scripts/aggregate.py`). Without it, Python can't find our modules.
 - **`--quick`** runs 2 epochs with 1 seed to check the setup, and writes to a separate `_quick` experiment so it never overwrites real results.
 
+## 7. Learning-curve plots
+
+`src/plots.py` has `plot_learning_curves`, which draws the training loss (left) and the validation accuracy (right) per epoch for one configuration, one line per seed, with a dot on the epoch whose weights were kept. Figures go to `figures/`, as PDF for the report.
+
+### Theory
+- **Reading the two curves.** Training loss keeps going down for the whole run: the model keeps improving on the images it trains on. Validation accuracy rises for about 5 epochs and then goes flat and jumpy. When training keeps improving and validation doesn't, the model has started memorizing the training images (overfitting).
+- **Lines of different lengths.** Early stopping ends each seed at a different epoch. With patience 10, a seed whose best epoch was 9 stops at 19.
+- **The dot is partly luck.** Validation accuracy jumps by 1 to 2% between epochs, so the best epoch is the top of a noisy curve. That is one reason the test score ends up below the validation score.
+
+### Decisions
+- **One line per seed instead of an average.** The seeds stop at different epochs, so there is nothing clean to average after the first one stops, and three lines also show the noise.
+- **The same colour for a seed in both plots**, so you can follow one run across them.
+- **`plt.close(fig)`** frees the figure, so a script that draws many plots doesn't keep using more memory.
+
+## 8. Q2.1: choosing the learning rate and reporting the linear baseline
+
+`scripts/part2/q2_1_lr_search.py` trains the linear model with plain SGD at 6 learning rates (0.0001 to 0.03), 3 seeds each, and prints the winner on validation. `scripts/part2/q2_1_report.py` reads those results, prints the final numbers and saves `figures/part2/q2_1_linear_curves.pdf`. Result: lr = 0.0003, validation 32.07 ± 0.71%, test 26.93 ± 0.90% over seeds 0, 1, 2. Random guessing would get 10%.
+
+### Theory
+- **Learning rates spaced by about ×3.** A good learning rate could be 0.0001 or 0.01, which is 100 times apart. Evenly spaced values (0.01, 0.02, 0.03) would spend every try in one small region. Multiplying by about 3 each time covers a wide range in 6 runs.
+- **Too big and too small.** At 0.01 and 0.03 the steps overshoot and accuracy stays around 25%. At 0.0001 it still reaches 31.5%, but its best epochs are 22, 38 and 30, so it is slow. 0.0003 has the best mean and gets there faster.
+- **The winner should sit inside the range tried.** If the best had been 0.0001, the smallest value, we would need to try smaller ones before trusting it.
+- **Differences inside the noise.** 0.0001, 0.0003 and 0.001 give 31.5, 32.1 and 31.6, each with a std of about 0.7. Those gaps are smaller than the spread between seeds, so the report should say the top three are about equal and 0.0003 was picked for its slightly higher mean.
+- **Test below validation (27% vs 32%).** Both the epoch and the learning rate were chosen by looking at validation, so the validation score is the best of many tries and is a little optimistic. Test was never used to choose, so it is the honest number, and the report gives it as the result. Part of the gap may also come from the two sets simply containing different images.
+
+### Decisions
+- **Plain SGD without momentum.** Q2.1 asks for mini-batch SGD, the simplest optimizer.
+- **50 epochs at most, patience 10.** Even the slowest learning rate found its best epoch before epoch 40.
+- **3 seeds already in the search.** The linear model is fast (about 2 minutes for all 18 runs), and the seeds show how noisy the comparison is.
+- **Search and report are separate scripts.** The search trains, and the report only reads JSONs, so changing the figure doesn't mean retraining.
+- **`best_run_name` in `src/results.py`.** Both Q2.1 scripts need "the run with the best mean validation accuracy". With two copies of that code, fixing one could leave the scripts disagreeing about the winner. Silveira can reuse it for the MLP search.
+
 ## Common mistakes
 
 - **Missing newline at the end of a file.** Git shows `\ No newline at end of file` in a diff. Fix it once in VS Code: open Settings (Ctrl + ,) and tick "Files: Insert Final Newline".
 - **One blank line before a top-level `class` or `def`.** Python's style guide (PEP 8) uses two. Check that each top-level `class` or `def` has two blank lines above it.
+- **Doing only part of a step that has several parts.** In 2c the new script was added but the function it imports was not, so it crashed with `ImportError: cannot import name ...`. When a step lists Part 1, 2, 3, tick them off one by one and run the test at the end.

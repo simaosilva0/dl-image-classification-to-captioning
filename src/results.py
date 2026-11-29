@@ -75,3 +75,14 @@ def summary_table(experiment):
         lines.append(f"| {run_name} | {seeds} | {val_mean:.2f} ± {val_std:.2f} | "
                      f"{test_mean:.2f} ± {test_std:.2f} | {best_epochs} | {runs[0]['num_params']:,} |")
     return "\n".join(lines)
+
+
+def best_run_name(experiment):
+    """The run name with the highest MEAN validation accuracy over its seeds. Test accuracy is
+    never used to choose."""
+    best_name, best_val = None, -1.0
+    for run_name, runs in group_by_run_name(load_results(experiment)).items():
+        val_mean, _ = mean_std([r["metrics"]["best_val_acc"] for r in runs])
+        if val_mean > best_val:
+            best_name, best_val = run_name, val_mean
+    return best_name

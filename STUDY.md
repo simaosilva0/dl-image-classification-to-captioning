@@ -1,0 +1,105 @@
+# Study notes
+
+What each part of our code does and why we built it that way, in plain words, so any of us can explain it in the discussion.
+
+1. [Folder layout](#1-folder-layout)
+2. [The MLP and the linear classifier](#2-the-mlp-and-the-linear-classifier)
+3. [Saving results and mean ± std](#3-saving-results-and-mean--std)
+4. [Shared training tools](#4-shared-training-tools)
+5. [Training one classifier](#5-training-one-classifier)
+6. [Scripts](#6-scripts)
+7. [Common mistakes](#common-mistakes)
+
+## 1. Folder layout
+
+The skeleton files and our shared code live in `src/`, code for one part lives in `src/part2/` or `src/part3/`, and the scripts that produce report numbers live in `scripts/part2/` and `scripts/part3/`.
+
+### Theory
+- Python finds `import experiment` by searching a list of folders called `sys.path`. Every script adds `src/` to that list in its first lines, so it can import our code and the skeleton.
+- An empty `__init__.py` makes `src/part2/` a package, so `from part2.models import MLP` works.
+- Git only tracks files, never empty folders, so an empty folder gets an empty `.gitkeep` file until real files arrive.
+
+### Decisions
+- **The skeleton files moved to `src/` unchanged.** The statement says we must report any change to the skeleton. `git diff -M 30756da` shows them as renames with 100% similarity, which proves we didn't edit them. Turning `src/` into one package would have meant editing their imports.
+- **The dataset is cached in `src/data/`.** `load_data.py` saves the data next to itself, so moving the file moved the cache. `.gitignore` keeps it out of git.
+- **Results and figures are split by part** (`results/part2/`, `figures/part2/`), so each part's tables and plots are easy to find.
+
+## 2. The MLP and the linear classifier
+
+`src/part2/models.py` has the `MLP` class: an image goes in, 10 scores (one per class) come out, and the highest score is the prediction. `depth`, `width`, `activation` and `dropout` are configurable.
+
+### Theory
+- **Linear classifier (`depth=0`).** Each class has its own 12,288 weights, one per pixel value. A class's score is "multiply each pixel by its weight and add it all up". Tiny example with 4 pixels `[0.9, 0.1, 0.8, 0.2]` and cat weights `[1, -1, 1, -1]`: cat score = 0.9 − 0.1 + 0.8 − 0.2 = 1.4. Because there is one weight per pixel, a class's weights can be shown as a 64×64 picture, its "template" (Q2.4).
+- **Activation (ReLU) between layers.** Without it, two layers collapse into one: "multiply by 2, then by 3" is just "multiply by 6". ReLU turns negative numbers into 0, which stops that collapse, so extra layers can learn more complex patterns.
+- **Dropout.** During training, a random share of neurons (e.g. 20%) outputs 0 at every step, so the network can't depend on any single one. That reduces overfitting. It's off at test time.
+- **No softmax at the end.** `cross_entropy` applies softmax itself, and for predicting we only need the biggest score, which softmax doesn't change.
+- **Parameters.** A layer from `a` inputs to `b` outputs has `a × b` weights plus `b` biases. Linear model: 12,288 × 10 + 10 = 122,890. Almost all of an MLP's parameters sit in its first layer (12,288 × width), which is why a small CNN can have far fewer (Q2.5).
+
+### Decisions
+- **`depth=0` gives the linear model**, so Q2.1 and Q2.2 use the same class and the same training code. Hidden layers (`depth ≥ 1`) are for Q2.2 onwards.
+- **The same width in every hidden layer.** That keeps the Q2.2 search small (depth × width). A list of different widths would be more flexible but much harder to search and report.
+- **Models are built from a dict** (`build_model({"name": "mlp", "depth": 2, ...})`). The dict is saved in each result JSON, so the JSON alone can rebuild the model. `build_model` copies the dict first, because `pop("name")` would otherwise delete `"name"` from the config we save.
+- **`MODELS`** maps a name to a class. Adding the CNN is one line.
+
+## 3. Saving results and mean ± std
+
+`src/results.py` decides where each run's files go, loads them back, and builds the "mean ± std over seeds" table.
+
+### Theory
+- **Seeds.** The seed fixes the random starting weights, the order of the training images and which neurons dropout switches off. Different seeds give slightly different accuracy (e.g. 30%, 32%, 31%), so one run can't tell a real improvement from luck. We use seeds 0, 1 and 2.
+- **Mean ± std.** Mean = the average (31). Std = how far the runs typically are from the average (about 1). If model A gets 31 ± 1 and model B gets 31.5 ± 1, the difference is inside the noise. If B gets 36 ± 1, it's a real improvement. This is how Q2.3 is judged.
+- **Dividing by n − 1.** This "sample" std gives a slightly larger, more honest spread when there are very few runs, like our 3. It's PyTorch's default. With a single run there is no spread to measure, so we return `nan`.
+
+### Decisions
+- **One JSON per run**, e.g. `results/part2/q2_1_lr_search/sgd_lr0.01__seed1.json`. Three people can add runs without editing each other's files.
+- **JSONs are committed, checkpoints are not.** The statement forbids submitting model weights, and JSONs are tiny.
+- **Statistics with torch**, because numpy is not allowed.
+
+## 4. Shared training tools
+
+`src/experiment.py` has what every run needs in both parts: seeding, the data with its normalization statistics, and the optimizer and learning-rate schedule picked by name in a config.
+
+### Theory
+- **Normalization from the training set only.** Each colour channel is rescaled with `(pixel − mean) / std`, so values are centred around 0 with a spread of 1, which helps training. The mean and std come only from the training images. Validation and test stand in for "new images", so letting them shape the statistics would leak information from them.
+- **Determinism.** `set_seed` makes the "random" numbers repeat, and `use_deterministic_algorithms(True)` forbids the few PyTorch operations that vary slightly between runs. Same seed + same machine = same numbers.
+- **Optimizer.** After each batch: new weight = old weight − learning rate × gradient. SGD is exactly that. Momentum keeps part of the previous step. Adam adapts the step size for each weight. Weight decay pulls weights slightly towards 0 to reduce overfitting.
+- **Learning rate and schedule.** The learning rate is the step size: too big jumps around, too small is slow. A schedule shrinks it during training. Cosine goes smoothly to 0 (0.1, 0.085, 0.05, 0.015 over 4 epochs), step drops it suddenly every few epochs, and none keeps it constant.
+
+### Decisions
+- **These live in `src/`, not `src/part2/`,** because Part 3 needs the same seeding, data and optimizers. Classification-only code goes in `src/part2/classify.py`.
+- **`get_data` is cached**, so running 3 seeds loads the 100 MB dataset only once.
+- **An unknown optimizer or schedule name stops the run**, so a typo can't silently train with something else.
+
+## 5. Training one classifier
+
+`src/part2/classify.py` takes a config and a seed, trains the model with the skeleton's `train()`, keeps the epoch with the best validation accuracy, tests it once, and saves the JSON and the weights. `run_seeds` repeats that for seeds 0, 1, 2.
+
+### Theory
+- **Train, validation, test.** Train = practice exercises (the model learns from them). Validation = the mock exam (we use it to choose the epoch, learning rate, depth...). Test = the real exam, taken once at the end. Choosing anything by test accuracy would make the test score dishonest.
+- **One training step.** For each batch of 64 images: predict, measure the loss, compute the gradients, move the weights. One epoch = one pass over all 6,500 training images.
+- **Cross-entropy.** It looks at the probability the model gives to the correct class. "Cat 0.9" when the answer is cat gives a small loss (0.1). "Cat 0.1" gives a big one (2.3).
+- **Early stopping.** Validation accuracy usually rises, then stalls while training loss keeps falling: the model starts memorizing (overfitting). `patience=10` stops after 10 epochs without improvement, and `train()` puts back the weights of the best validation epoch. Those weights are the ones we test.
+- **`predict`.** It takes the class with the highest score (`argmax`). `model.eval()` turns dropout off, and `@torch.no_grad()` skips the bookkeeping needed for gradients, because we're not training.
+
+### Decisions
+- **`DEFAULT_CONFIG`.** A config only lists what it changes, but the saved JSON holds the full config, so every run can be rerun exactly.
+- **A misspelled config key stops the run.** Otherwise `lerning_rate` would be silently ignored and you'd train with the default without knowing.
+- **The seed is set before the model is built**, so the starting weights depend on the seed.
+- **The JSON stores the test predictions**, so the Q2.3 confusion matrix can be made from git without the weights.
+- **`normalize` and `flip` are config options**, because input normalization and data augmentation are Q2.3 factors the statement suggests.
+
+## 6. Scripts
+
+Each file in `scripts/` picks a config and runs it, so every number in the report comes from a script anyone can rerun. `scripts/part2/dataset_stats.py` prints the Q2.1 data facts, `scripts/part2/example_linear.py` is a template experiment, and `scripts/aggregate.py` prints the mean ± std table of any experiment.
+
+### Theory
+- **`bincount`** counts how often each label from 0 to 9 appears: 650 per class in train and 100 in validation and test, so the classes are balanced. With 10 balanced classes, random guessing scores 10%.
+
+### Decisions
+- **`sys.path.insert(0, .../"src")` at the top of each script.** `parents[2]` climbs from `scripts/part2/` to the repo root (`parents[1]` for `scripts/aggregate.py`). Without it, Python can't find our modules.
+- **`--quick`** runs 2 epochs with 1 seed to check the setup, and writes to a separate `_quick` experiment so it never overwrites real results.
+
+## Common mistakes
+
+- **Missing newline at the end of a file.** Git shows `\ No newline at end of file` in a diff. Fix it once in VS Code: open Settings (Ctrl + ,) and tick "Files: Insert Final Newline".
+- **One blank line before a top-level `class` or `def`.** Python's style guide (PEP 8) uses two. Check that each top-level `class` or `def` has two blank lines above it.

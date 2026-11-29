@@ -20,16 +20,19 @@ COCO-Dominant10-64 is a subset of MS-COCO with only images where one object cate
 
 Captions average about 11 tokens and 95% have at most 15. They describe the whole scene, but 94% of the training captions name the class or a synonym ("plane" for airplane). The images are small and cluttered, and the captions keep the annotators' typos.
 
-`load_data.py` downloads the data from Hugging Face (about 80 MB, pinned to a fixed revision) into `data/` on first use and caches it as a single `.pt` file. Some Flickr image licenses are NonCommercial, so the data is for course use only.
+`load_data.py` downloads the data from Hugging Face (about 80 MB, pinned to a fixed revision) into `src/data/` on first use and caches it as a single `.pt` file. Some Flickr image licenses are NonCommercial, so the data is for course use only.
 
 ## Setup
 
-Python 3.10 or newer.
+Python 3.10 or newer. On a machine without an NVIDIA GPU, install the CPU build of PyTorch first because it's much smaller:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu   # CPU only; skip on a GPU machine
 pip install -r requirements.txt
-python load_data.py      # downloads the dataset and prints the size of each split
+python src/load_data.py                       # downloads the dataset into src/data/ and prints the split sizes
+python scripts/part2/dataset_stats.py         # split sizes, class counts, train mean/std
+python scripts/part2/example_linear.py --quick   # 2-epoch run: checks that training and saving work
 ```
 
 Part 2 runs fine on a laptop CPU. Part 3 is faster on a GPU, and the free one on Google Colab is enough (*Runtime > Change runtime type*). On Colab, clone the repo and run the same commands with `!` in front.
@@ -37,18 +40,134 @@ Part 2 runs fine on a laptop CPU. Part 3 is faster on a GPU, and the free one on
 ## Repository layout
 
 ```
-load_data.py        skeleton: download + load the dataset as tensors
-data.py             skeleton: datasets and DataLoaders for classification and captioning
-train.py            skeleton: generic training loop, set_seed, count_parameters, get_device
-metrics.py          skeleton: accuracy, confusion matrix, BLEU-4, class mention, diversity
-requirements.txt    torch, torchvision, matplotlib, tqdm, pyarrow, pillow
-materials/
-  project.pdf           project statement
-  skeleton_code.zip     original skeleton code as handed out
-  skeleton_README.md    the skeleton's own README, with a full usage example
+src/                     code shared by Parts 2 and 3, imported by the scripts
+  load_data.py           skeleton (unchanged): download + load the dataset as tensors
+  data.py                skeleton (unchanged): datasets and DataLoaders
+  train.py               skeleton (unchanged): train(), set_seed, count_parameters, get_device
+  metrics.py             skeleton (unchanged): accuracy, confusion matrix, BLEU-4, ...
+  experiment.py          seeding/determinism, data + train-set stats, optimizer, lr schedule
+  results.py             where results and checkpoints go, loading runs, mean ± std table
+  part2/                 classification
+    models.py            MLP (depth 0 = linear classifier) and build_model(spec); the CNN goes here
+    classify.py          run_experiment / run_seeds: config -> train -> test -> save
+  part3/                 captioning (tokenizer, captioner, decoding)
+scripts/                 run from the repo root
+  aggregate.py           print/save the mean ± std table of any experiment
+  part2/                 one script per question
+    dataset_stats.py     Q2.1 data facts
+    example_linear.py    template experiment (linear classifier, untuned SGD)
+  part3/
+results/part2/<experiment>/   one JSON per run, committed      (results/part3/ for Part 3)
+figures/part2/                plots for the report, committed  (figures/part3/ for Part 3)
+checkpoints/                  trained weights, gitignored (the statement forbids submitting them)
+materials/                    project statement, original skeleton zip, skeleton README
+STUDY.md                      what every part of the code does and why, for the discussion
 ```
 
-Our own code (models, tokenizer, experiments, plots) goes next to the skeleton files.
+Each script adds `src/` to Python's import path in its first lines, so `from part2.classify import run_seeds` works. Run scripts from the repo root, e.g. `python scripts/part2/dataset_stats.py`.
+
+## Running an experiment
+
+An experiment is a plain dict. Keys you leave out take their value from `DEFAULT_CONFIG` in `src/part2/classify.py`, and a misspelled key stops the run with an error.
+
+```python
+from part2.classify import run_experiment, run_seeds
+
+config = {
+    "experiment": "part2/q2_2_mlp_search",   # folder under results/ and checkpoints/; starts with the part
+    "run_name": "d2_w512_relu_p0.2",         # one name per configuration
+    "model": {"name": "mlp", "depth": 2, "width": 512, "activation": "relu", "dropout": 0.2},
+    "optimizer": "adam",                     # sgd | adam | adamw
+    "lr": 1e-3, "weight_decay": 0.0, "momentum": 0.0,
+    "schedule": "cosine",                    # none | cosine | step (uses step_size, gamma)
+    "epochs": 50, "patience": 10,            # max epochs, early-stopping patience (None = off)
+    "batch_size": 64, "grad_clip": None,
+    "normalize": True,                       # standardize with the train set's channel stats
+    "flip": False,                           # random horizontal flips of training images
+}
+run_seeds(config)                            # seeds 0, 1, 2; prints val/test mean ± std
+run_experiment(config, seed=0)               # a single run
+```
+
+A run does this, in order:
+
+1. Load the data once and compute `channel_stats` on the train images only.
+2. Seed with `make_deterministic(seed)`, which calls the skeleton's `set_seed` and turns on `torch.use_deterministic_algorithms`.
+3. Build the loaders, the model (`build_model(config["model"])`), the optimizer and the scheduler.
+4. Call the skeleton's `train()` with cross-entropy loss and validation accuracy as the score. `train()` stops early and puts back the weights of the best validation epoch.
+5. Test that model once, then save the checkpoint and the JSON.
+
+`MLP(depth, width, activation, dropout)` flattens each image into 12,288 numbers. With `depth=0` it is the linear classifier (multinomial logistic regression). The CNN for Q2.5 goes in `src/part2/models.py` and gets a line in `MODELS`.
+
+To reload a trained model, e.g. to plot its weights or test it on shifted images, use `load_trained_model(result)`, where `result` comes from `results.load_results(experiment)`.
+
+## Results format
+
+One JSON per run at `results/<experiment>/<run_name>__seed<seed>.json`:
+
+```
+experiment, run_name, seed
+config              the full config, defaults filled in (enough to rerun it)
+metrics
+  train_loss        per epoch, mean over the batches (in train mode, so with dropout)
+  val_acc           per epoch
+  epoch_seconds     per epoch
+  best_epoch        the epoch whose weights were kept, counting from 1
+  best_val_acc      val accuracy at best_epoch
+  test_acc          test accuracy of those weights
+test_predictions    predicted class of each test image (for confusion matrices without the checkpoint)
+num_params, device, torch_version
+checkpoint          checkpoints/<experiment>/<run_name>__seed<seed>.pt (only on the machine that trained it)
+```
+
+`python scripts/aggregate.py <experiment>` prints one row per run name with val and test accuracy as mean ± std over the seeds. Add `--save` to also write `results/<experiment>/summary.md`.
+
+## Conventions
+
+- The default seeds are 0, 1 and 2. List them in the report.
+- Std is the sample standard deviation (divides by n − 1, PyTorch's default), so it shows as `nan` for a single run.
+- The same seed on the same machine gives exactly the same JSON apart from timings. A different machine, GPU instead of CPU, or another PyTorch version can change the numbers slightly, so each JSON records `device` and `torch_version`. Produce each table in the report on one machine.
+- Every run stores `test_acc`, but choose hyperparameters, architectures and epochs by `best_val_acc` only.
+- Rerunning the same experiment, run name and seed overwrites its JSON and checkpoint. Give a new configuration a new `run_name`.
+- Checkpoints stay on the machine that trained the model, so whoever trains a model runs the scripts that need its weights (e.g. Q2.4).
+- Don't use numpy anywhere, statistics included. `results.mean_std` shows how to do it with torch tensors.
+
+## Changes to the skeleton
+
+The four skeleton files were moved from the repo root into `src/` and not edited. One side effect: `load_data.py` caches the dataset next to itself, so it now lives in `src/data/` (gitignored). To check, `git diff -M 30756da HEAD --stat -- '*.py'` shows them as pure renames. If anyone edits a skeleton file, add a line here so it goes in the report.
+
+## Plan for Part 2
+
+Sun = Nov 29, Mon = Nov 30, Tue = Dec 1. Tick the boxes as things get pushed.
+
+### Simão (Sun and Mon): data and tools
+
+- [x] Sun night: shared repo, loaders and normalization, training script, seeds (0, 1, 2), results format, and a configurable `MLP` class.
+- [ ] Mon: Q2.1: stats (`scripts/part2/dataset_stats.py` already prints them), linear baseline, curves and test accuracy.
+- [ ] Mon: the one-command Q2.4 script (weights, shift, permutation). Push by Mon night.
+- [ ] Mon, if time allows: Q3.1 and `encode`.
+
+### Silveira (Mon about 1h, then Tue): MLP
+
+- [ ] Mon (minimum): choose the training protocol (optimizer, schedule, max epochs, patience), check that it trains properly on one MLP, and push it by Mon night.
+- [ ] Tue morning: tune the MLP and run the best config over 3 seeds. Share the best config and its parameter count by about midday.
+- [ ] Tue afternoon: two factors for Q2.3, plus per-class accuracy and the confusion matrix.
+- [ ] Tue afternoon: run the Q2.4 script on the best MLP.
+
+### Tommy (Tue): CNN
+
+- [ ] Tue morning: the CNN, kept small at around 100k parameters. That is safely under any MLP, so it can start before Silveira's parameter count is known.
+- [ ] Tue morning: train it with the protocol over 3 seeds.
+- [ ] Tue morning: run the shift and permutation tests with Simão's script.
+- [ ] Tue afternoon: one factor for Q2.3 on Silveira's best config, which will be ready by then.
+
+### What each person needs from the others
+
+| Person | From Simão | From Silveira | From Tommy |
+|---|---|---|---|
+| Simão | | Best MLP checkpoint (for Q2.4) | Nothing in Part 2 |
+| Silveira | Setup and `MLP` class (Sun night), Q2.4 script (Mon night) | | Their Q2.3 factor results |
+| Tommy | Setup, Q2.4 script (Mon night) | Protocol (Mon night), best config (Tue midday), which Q2.3 factor | |
 
 ## Skeleton code at a glance
 
@@ -134,7 +253,7 @@ Not allowed in Parts 2 and 3:
 
 `pyarrow` and `Pillow` are only used inside `load_data.py`. Part 4 relaxes some of these restrictions.
 
-We may modify the skeleton code, but the report has to say what changed. The skeleton was committed unmodified in `30756da`, so `git diff 30756da -- load_data.py data.py train.py metrics.py` lists every change.
+We may modify the skeleton code, but the report has to say what changed. The skeleton was committed unmodified in `30756da` and later moved to `src/` (see [Changes to the skeleton](#changes-to-the-skeleton)), so `git diff -M 30756da -- '*.py'` lists every change.
 
 ## Methodology
 

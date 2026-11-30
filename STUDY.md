@@ -139,3 +139,25 @@ Each file in `scripts/` picks a config and runs it, so every number in the repor
 - **Missing newline at the end of a file.** Git shows `\ No newline at end of file` in a diff. Fix it once in VS Code: open Settings (Ctrl + ,) and tick "Files: Insert Final Newline".
 - **One blank line before a top-level `class` or `def`.** Python's style guide (PEP 8) uses two. Check that each top-level `class` or `def` has two blank lines above it.
 - **Doing only part of a step that has several parts.** In 2c the new script was added but the function it imports was not, so it crashed with `ImportError: cannot import name ...`. When a step lists Part 1, 2, 3, tick them off one by one and run the test at the end.
+
+## 9. Q2.2: choosing the training protocol
+
+Before tuning the MLP's shape (depth, width, dropout), we fixed the training protocol: optimizer, learning rate, schedule, maximum epochs and patience. Every MLP and CNN run then uses it, so differences between models come from the models and not from how they were trained. We tried 3 candidates on one fixed MLP (depth 2, width 512, ReLU, dropout 0.2, 6,559,754 parameters) over seeds 0, 1, 2. Result, validation accuracy: Adam lr 1e-3 with cosine 34.83 ± 1.19%, Adam lr 3e-4 with cosine 34.70 ± 0.44%, Adam lr 1e-3 with no schedule 32.97 ± 0.15%. We chose **Adam, lr 1e-3, cosine, at most 50 epochs, patience 10, batch size 64, normalized inputs, no weight decay.**
+
+### Theory
+- **Why fix the protocol first.** If every model had its own optimizer and schedule, a better accuracy could mean a better model or just a better-tuned training run, and we couldn't tell which. A shared protocol makes the comparisons in Q2.2, Q2.3 and Q2.5 fair ("same budget for all runs", as the statement asks).
+- **Why Adam for the MLP.** Adam adapts the step size of each weight, so it works with much less learning-rate tuning than plain SGD. The linear model in Q2.1 used plain SGD because that is what the question asks for. For the MLP we are free to choose.
+- **Why a schedule helps.** With a constant learning rate, the weights keep bouncing around the best point. Cosine shrinks the learning rate smoothly to 0 over the 50 epochs, so the last epochs make small, careful steps. It only helps if training lasts long enough for the learning rate to come down.
+- **Reading the table.**
+  - Cosine vs none (34.8 vs 33.0): the gap of about 2 points is larger than the spread between seeds, so decaying the learning rate probably helps. It is a "likely", not a proof, because with seed 0 alone the gap looked like 2.8, which shows how noisy one seed is.
+  - lr 1e-3 vs 3e-4 (34.8 ± 1.2 vs 34.7 ± 0.4): a tie, because the difference is far smaller than the spread.
+- **Fast overfitting.** The best epochs are 29, 11, 11 for lr 1e-3 with cosine and 5, 5, 3 for lr 3e-4. The model reaches its best validation accuracy early and then starts memorizing: the training loss falls to about 0.5 while validation accuracy stays around 32-35%. A 6.5M-parameter network is very large for 6,500 images, almost all of it in the first layer (12,288 × 512). This is why the search that follows focuses on regularization (dropout, weight decay, flips) and not on the optimizer.
+- **The MLP is only a little better than the linear model.** Validation 34.8% vs 32.1% for the linear baseline, and test 28.5% vs 26.9%. This is plausible: flat pixels of small, cluttered 64×64 images carry little structure that an MLP can use, which is the motivation for the CNN in Q2.5.
+
+### Decisions
+- **Chosen on validation only.** Lr 3e-4 has the best *test* accuracy (30.2%), but test was not used to choose. Validation cannot separate the two learning rates, so we kept 1e-3 as the tie-break. Switching because test looked better would make the test score dishonest.
+- **First on seed 0, then on 3 seeds.** One seed is enough to check that training works (loss falls, accuracy beats the linear model, seconds per epoch). The decision itself needs 3 seeds, because the learning-rate comparison was inside the noise. The seed-0 runs get overwritten by the identical numbers of the 3-seed run, since the same seed on the same machine is deterministic.
+- **Only 3 candidates.** The protocol should be sensible, not perfect. A larger search belongs to the MLP shape, which is the actual question of Q2.2.
+- **Same protocol for the CNN.** Tommy's CNN reuses it, so the MLP vs CNN comparison in Q2.5 is not affected by different training settings.
+- **Run on the RTX 5070** (about 0.4 s per epoch, float results can differ slightly from the CPU). The Q2.1 linear baseline was trained on a CPU, so the report states the device of each table, or the baseline is rerun on the GPU (about 2 minutes) for a like-for-like comparison.
+- **Everything we tried is reported**, including the two candidates we did not choose, because the statement wants the search to be described.

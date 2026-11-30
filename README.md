@@ -152,7 +152,7 @@ Sun = Nov 29, Mon = Nov 30, Tue = Dec 1. Tick the boxes as things get pushed.
 
 ### Silveira (Mon about 1h, then Tue): MLP
 
-- [ ] Mon (minimum): choose the training protocol (optimizer, schedule, max epochs, patience), check that it trains properly on one MLP, and push it by Mon night.
+- [x] Mon (minimum): choose the training protocol (optimizer, schedule, max epochs, patience), check that it trains properly on one MLP, and push it by Mon night.
 - [ ] Tue morning: tune the MLP and run the best config over 3 seeds. Share the best config and its parameter count by about midday.
 - [ ] Tue afternoon: two factors for Q2.3, plus per-class accuracy and the confusion matrix.
 - [ ] Tue afternoon: run the Q2.4 script on the best MLP.

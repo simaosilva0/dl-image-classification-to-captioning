@@ -49,8 +49,9 @@ src/                     code shared by Parts 2 and 3, imported by the scripts
   results.py             where results and checkpoints go, loading runs, mean ± std table, best_run_name
   plots.py               learning curves (training loss and validation accuracy per epoch)
   part2/                 classification
-    models.py            MLP (depth 0 = linear classifier) and build_model(spec); the CNN goes here
+    models.py            MLP (depth 0 = linear classifier), CNN, and build_model(spec)
     classify.py          run_experiment / run_seeds: config -> train -> test -> save
+    inductive_biases.py  Q2.4/Q2.5: pixel permutation, shifted images, initial weights, weight images
   part3/                 captioning (tokenizer, captioner, decoding)
 scripts/                 run from the repo root
   aggregate.py           print/save the mean ± std table of any experiment
@@ -59,6 +60,10 @@ scripts/                 run from the repo root
     example_linear.py    template experiment (linear classifier, untuned SGD)
     q2_1_lr_search.py    Q2.1: SGD learning-rate search for the linear classifier (6 lrs x 3 seeds)
     q2_1_report.py       Q2.1: test accuracy of the chosen lr + figures/part2/q2_1_linear_curves.pdf
+    q2_2_*.py            Q2.2: protocol comparison, MLP search, best MLP over 3 seeds (q2_2_best_mlp.py)
+    q2_3_*.py            Q2.3: ablation around the best MLP, confusion matrix
+    q2_4_mlp.py          Q2.4: linear templates and MLP hidden units as images, MLP shift and permutation tests
+    q2_5_*.py            Q2.5: CNN search, then linear vs MLP vs CNN, shift and permutation tests with the CNN
   part3/
 results/part2/<experiment>/   one JSON per run, committed      (results/part3/ for Part 3)
 figures/part2/                plots for the report, committed  (figures/part3/ for Part 3)
@@ -133,6 +138,8 @@ checkpoint          checkpoints/<experiment>/<run_name>__seed<seed>.pt (only on 
 - Every run stores `test_acc`, but choose hyperparameters, architectures and epochs by `best_val_acc` only.
 - Rerunning the same experiment, run name and seed overwrites its JSON and checkpoint. Give a new configuration a new `run_name`.
 - Checkpoints stay on the machine that trained the model, so whoever trains a model runs the scripts that need its weights (e.g. Q2.4).
+- The Part 2 tables in the report come from GPU runs. The Q2.1 linear baseline is still a CPU run.
+- Q2.4/Q2.5 settings, the same for every model: shifted images are moved right by 0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32 pixels with the empty strip set to 0 (`q2_5_cnn.py` also shows circular shifts), and the permutation uses `"permute": 0`.
 - Don't use numpy anywhere, statistics included. `results.mean_std` shows how to do it with torch tensors.
 
 ## Changes to the skeleton
@@ -147,21 +154,21 @@ Sun = Nov 29, Mon = Nov 30, Tue = Dec 1. Tick the boxes as things get pushed.
 
 - [x] Sun night: shared repo, loaders and normalization, training script, seeds (0, 1, 2), results format, and a configurable `MLP` class.
 - [x] Mon: Q2.1: stats (`scripts/part2/dataset_stats.py`), linear baseline (`q2_1_lr_search.py`), curves and test accuracy (`q2_1_report.py`). Chosen lr 0.0003: test 26.93 ± 0.90%.
-- [ ] Mon: the one-command Q2.4 script (weights, shift, permutation). Push by Mon night.
+- [x] Q2.4 script: `python scripts/part2/q2_4_mlp.py` (weight images, MLP shift and permutation tests), on top of Tommy's `inductive_biases.py`.
 - [ ] Mon, if time allows: Q3.1 and `encode`.
 
 ### Silveira (Mon about 1h, then Tue): MLP
 
 - [x] Mon (minimum): choose the training protocol (optimizer, schedule, max epochs, patience), check that it trains properly on one MLP, and push it by Mon night.
 - [x] Tue morning: tune the MLP and run the best config over 3 seeds. Share the best config and its parameter count by about midday.
-- [ ] Tue afternoon: two factors for Q2.3, plus per-class accuracy and the confusion matrix.
-- [ ] Tue afternoon: run the Q2.4 script on the best MLP.
+- [x] Tue afternoon: two factors for Q2.3, plus per-class accuracy and the confusion matrix (preliminary commit).
+- [ ] Run `q2_4_mlp.py` where the `q2_2_best` checkpoints are, for the MLP unit images and shift table (the permuted MLP is already trained).
 
 ### Tommy (Tue): CNN
 
-- [ ] Tue morning: the CNN, kept small at around 100k parameters. That is safely under any MLP, so it can start before Silveira's parameter count is known.
-- [ ] Tue morning: train it with the protocol over 3 seeds.
-- [ ] Tue morning: run the shift and permutation tests with Simão's script.
+- [x] Tue morning: the CNN, kept small at around 100k parameters. That is safely under any MLP, so it can start before Silveira's parameter count is known.
+- [x] Tue morning: train it with the protocol over 3 seeds (search over 15 CNNs, chose 32-64-128-256, 391k params).
+- [x] Tue morning: run the shift and permutation tests (`q2_5_cnn.py`).
 - [ ] Tue afternoon: one factor for Q2.3 on Silveira's best config, which will be ready by then.
 
 ### What each person needs from the others

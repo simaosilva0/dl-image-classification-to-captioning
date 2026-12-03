@@ -10,7 +10,9 @@ What each part of our code does and why we built it that way, in plain words, so
 6. [Scripts](#6-scripts)
 7. [Learning-curve plots](#7-learning-curve-plots)
 8. [Q2.1: choosing the learning rate and reporting the linear baseline](#8-q21-choosing-the-learning-rate-and-reporting-the-linear-baseline)
-9. [Common mistakes](#common-mistakes)
+9. [Q2.2: choosing the training protocol](#9-q22-choosing-the-training-protocol)
+10. [Q2.4: what an MLP assumes about images](#10-q24-what-an-mlp-assumes-about-images)
+11. [Common mistakes](#common-mistakes)
 
 ## 1. Folder layout
 
@@ -134,12 +136,6 @@ Each file in `scripts/` picks a config and runs it, so every number in the repor
 - **Search and report are separate scripts.** The search trains, and the report only reads JSONs, so changing the figure doesn't mean retraining.
 - **`best_run_name` in `src/results.py`.** Both Q2.1 scripts need "the run with the best mean validation accuracy". With two copies of that code, fixing one could leave the scripts disagreeing about the winner. Silveira can reuse it for the MLP search.
 
-## Common mistakes
-
-- **Missing newline at the end of a file.** Git shows `\ No newline at end of file` in a diff. Fix it once in VS Code: open Settings (Ctrl + ,) and tick "Files: Insert Final Newline".
-- **One blank line before a top-level `class` or `def`.** Python's style guide (PEP 8) uses two. Check that each top-level `class` or `def` has two blank lines above it.
-- **Doing only part of a step that has several parts.** In 2c the new script was added but the function it imports was not, so it crashed with `ImportError: cannot import name ...`. When a step lists Part 1, 2, 3, tick them off one by one and run the test at the end.
-
 ## 9. Q2.2: choosing the training protocol
 
 Before tuning the MLP's shape (depth, width, dropout), we fixed the training protocol: optimizer, learning rate, schedule, maximum epochs and patience. Every MLP and CNN run then uses it, so differences between models come from the models and not from how they were trained. We tried 3 candidates on one fixed MLP (depth 2, width 512, ReLU, dropout 0.2, 6,559,754 parameters) over seeds 0, 1, 2. Result, validation accuracy: Adam lr 1e-3 with cosine 34.83 ± 1.19%, Adam lr 3e-4 with cosine 34.70 ± 0.44%, Adam lr 1e-3 with no schedule 32.97 ± 0.15%. We chose **Adam, lr 1e-3, cosine, at most 50 epochs, patience 10, batch size 64, normalized inputs, no weight decay.**
@@ -161,3 +157,34 @@ Before tuning the MLP's shape (depth, width, dropout), we fixed the training pro
 - **Same protocol for the CNN.** Tommy's CNN reuses it, so the MLP vs CNN comparison in Q2.5 is not affected by different training settings.
 - **Run on the RTX 5070** (about 0.4 s per epoch, float results can differ slightly from the CPU). The Q2.1 linear baseline was trained on a CPU, so the report states the device of each table, or the baseline is rerun on the GPU (about 2 minutes) for a like-for-like comparison.
 - **Everything we tried is reported**, including the two candidates we did not choose, because the statement wants the search to be described.
+
+## 10. Q2.4: what an MLP assumes about images
+
+The helpers are in Tommy's `src/part2/inductive_biases.py`, shared with the CNN in Q2.5, and `"permute"` in the config turns the pixel shuffling on. `scripts/part2/q2_4_mlp.py` uses them for the MLP: it draws what the first layer learned, tests the best MLP (`part2/q2_2_best`) on shifted test images, and retrains it on shuffled pixels. Drawing the weights and the shift test need the checkpoints, so they only run on the machine that trained the model; the script skips them elsewhere. `q2_5_cnn.py` repeats the shift and permutation tests with the CNN and plots the shift curves of the linear model, the MLP and the CNN together.
+
+### Theory
+- **Inductive bias.** The assumptions a model makes before it sees any data. An MLP gives every pixel its own weight and treats the image as a list of 12,288 unrelated numbers: it doesn't know which pixels are neighbours. A CNN assumes that neighbouring pixels belong together and that a pattern means the same thing wherever it appears (Q1.1).
+- **Shift test.** We move the test images right by 0 to 32 pixels and fill the empty strip with 0, the average colour after normalization. An object that moves lands on different weights, so a model that learned "this pixel matters" should lose accuracy.
+- **Permutation test.** One fixed random order of the 4,096 pixel positions is applied to every image in train, validation and test. The three colour values of a pixel move together. The image looks like static to a person, but an MLP loses nothing it uses: every pixel still has its own weight, only in a different place. So an MLP retrained on permuted images should reach the same accuracy. A CNN should get much worse, because its filters read neighbours and the neighbours are now random pixels.
+- **Mean and std don't change under the permutation.** The mean of a channel is an average over all its pixels, and the order of a list doesn't change its average, so the same normalization still applies.
+
+### Results so far
+- **Permutation (GPU, 3 seeds).** The best MLP gets 29.10 ± 1.06% test on normal images and 30.27 ± 0.81% on permuted ones, the same within the noise. The CNN drops from 63.83 ± 1.07% to 32.30 ± 0.44%, about what the MLP gets.
+- **Linear templates (`figures/part2/q2_4_linear_templates.pdf`).** Raw weights look like noise, because the random starting weights are about 6 times larger than what SGD changed. After subtracting the starting weights, the templates show colour layouts: blue sky for airplane, green and brown ground for elephant and giraffe, warm indoor colours for cat. The models mostly recognise the background and the colours, not the shape of the object.
+- **Shift.** In CPU test runs, accuracy fell only a little over the first 8 pixels (linear 26.9% to 24.2%) and kept falling up to 32 pixels. That follows from the templates: broad colour regions barely change when the image moves by an eighth of its width. The report uses the GPU curves from `q2_5_shift.pdf`.
+
+### Decisions
+- **Zeros in the empty strip.** It is the realistic version, like a camera that moved. `q2_5_cnn.py` also shows the circular shift, which matches Q1.1 exactly because nothing is lost.
+- **Shifts of 0 to 32 pixels to the right.** Small shifts show that an MLP barely reacts to a nudge, and the big ones show the trend. The same list is used for every model, so the curves line up.
+- **The permutation has its own seed (`"permute": 0`, a separate `torch.Generator`).** Every training seed, and the CNN, then sees exactly the same shuffle.
+- **`permute_data` returns a copy.** `get_data` keeps one copy of the dataset in memory for the whole program. Shuffling that copy would silently shuffle every later run too.
+- **We plot the learned change, not the raw weights.** Runs are deterministic, so `initial_model` (seed again, then build the model again) gives back the exact starting weights. A check on the linear model: the trained weights correlate 0.988 with them and 0.0 with the starting weights of another seed.
+- **For the MLP we draw the 16 hidden units whose weights changed most.** With 256 units, the strongest ones are the most readable, and the first 16 would be an arbitrary choice.
+- **The permuted run is a normal run** in `results/part2/q2_4_permuted/`, called `permuted_<run name>`. The script trains it only if it isn't there yet.
+
+## Common mistakes
+
+- **Missing newline at the end of a file.** Git shows `\ No newline at end of file` in a diff. Fix it once in VS Code: open Settings (Ctrl + ,) and tick "Files: Insert Final Newline".
+- **One blank line before a top-level `class` or `def`.** Python's style guide (PEP 8) uses two. Check that each top-level `class` or `def` has two blank lines above it.
+- **Doing only part of a step that has several parts.** In 2c the new script was added but the function it imports was not, so it crashed with `ImportError: cannot import name ...`. When a step lists Part 1, 2, 3, tick them off one by one and run the test at the end.
+- **A file in the wrong folder.** In 3a `inductive_bias.py` went into `scripts/part2/` instead of `src/part2/`, so importing it from `src/` code failed with `ModuleNotFoundError`. Code that other code imports goes in `src/`, files you run go in `scripts/`.

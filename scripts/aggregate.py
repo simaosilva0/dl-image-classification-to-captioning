@@ -16,5 +16,5 @@ table = summary_table(experiment)
 print(table)
 if "--save" in sys.argv:
     path = RESULTS_DIR / experiment / "summary.md"
-    path.write_text(table + "\n")
+    path.write_text(table + "\n", encoding="utf-8")   # utf-8 so "±" survives on Windows
     print(f"saved {path}")

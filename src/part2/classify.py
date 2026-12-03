@@ -41,6 +41,7 @@ DEFAULT_CONFIG = {
     "grad_clip": None,        # None = no gradient clipping
     "normalize": True,        # standardize pixels with the training set's mean and std
     "flip": False,            # randomly flip training images left-right
+    "permute": None,          # Q2.4: a seed for one fixed random order of the pixel positions
 }
 
 
@@ -73,6 +74,9 @@ def run_experiment(config, seed, verbose=True):
     Returns the result dict that is also saved as JSON."""
     config = full_config(config)
     data, mean, std = get_data()
+    if config["permute"] is not None:        # Q2.4: same pixel order for every image and split
+        from part2.inductive_biases import permute_data, pixel_permutation
+        data = permute_data(data, pixel_permutation(config["permute"]))
     make_deterministic(seed)
 
     if config["normalize"]:

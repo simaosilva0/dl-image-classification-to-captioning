@@ -11,9 +11,9 @@ What each part of our code does and why we built it that way, in plain words, so
 7. [Learning-curve plots](#7-learning-curve-plots)
 8. [Q2.1: choosing the learning rate and reporting the linear baseline](#8-q21-choosing-the-learning-rate-and-reporting-the-linear-baseline)
 9. [Q2.2: choosing the training protocol](#9-q22-choosing-the-training-protocol)
-10. [Q2.4: what an MLP assumes about images](#10-q24-what-an-mlp-assumes-about-images)
-11. [Common mistakes](#common-mistakes)
-
+10. [Q2.3: which design choices matter](#10-q23-which-design-choices-matter)
+11. [Q2.4: what an MLP assumes about images](#11-q24-what-an-mlp-assumes-about-images)
+12. [Common mistakes](#common-mistakes)
 ## 1. Folder layout
 
 The skeleton files and our shared code live in `src/`, code for one part lives in `src/part2/` or `src/part3/`, and the scripts that produce report numbers live in `scripts/part2/` and `scripts/part3/`.
@@ -27,6 +27,19 @@ The skeleton files and our shared code live in `src/`, code for one part lives i
 - **The skeleton files moved to `src/` unchanged.** The statement says we must report any change to the skeleton. `git diff -M 30756da` shows them as renames with 100% similarity, which proves we didn't edit them. Turning `src/` into one package would have meant editing their imports.
 - **The dataset is cached in `src/data/`.** `load_data.py` saves the data next to itself, so moving the file moved the cache. `.gitignore` keeps it out of git.
 - **Results and figures are split by part** (`results/part2/`, `figures/part2/`), so each part's tables and plots are easy to find.
+
+### Report text (Q2.4)
+- **Weights:** one figure with the linear templates on top and the 16 most-changed MLP hidden units below (`q2_4_linear_templates.pdf`, `q2_4_mlp_units.pdf`, copied to the report's `figures/`). Nothing in an MLP pushes its weights to be smooth or local.
+- **Shift:** a table of the best MLP's test accuracy for shifts of 0 to 32 pixels (zero-filled), which must match the left panel of `q2_5_shift.pdf`. Accuracy falls because each pixel position has its own weights, so the MLP is not translation equivariant.
+- **Permutation:** 30.27 ± 0.81 test and 34.73 ± 0.23 val on permuted pixels vs 29.10 ± 1.06 and 34.27 ± 0.61 on the original, no difference beyond the seed std. Permuting the input by a matrix P is absorbed by W' = W P^T, so the MLP treats the image as an unordered set of numbers and has no spatial bias.
+
+### Open issue: two versions of the "best MLP"
+- `q2_2_mlp_search` (grid) gives 35.60 / 30.17 for depth 3, width 256, dropout 0.3. `q2_2_best` trains the identical config and gives 34.27 / 29.10 (the numbers in the Q2.5 table and the "original" row of Q2.4).
+- Same config and seeds should give the same numbers on the same machine, so one of the two runs was probably trained on a different device or software version. A drift of about 1 point is within the seed std, but a grader may notice the mismatch.
+- Fix: rerun `q2_2_best_mlp.py` on the RTX 5070 machine and check that it reproduces 35.60 / 30.17. Then cite one experiment for the MLP everywhere (Q2.2, Q2.3, Q2.4, Q2.5) and state the device.
+
+### Where the checkpoints are
+- Checkpoints are not committed, so the weight images and the shift table can only be produced on the machine that trained the models. `q2_4_mlp.py` skips them elsewhere. Retraining on another machine gives slightly different models, so the report should say so.
 
 ## 2. The MLP and the linear classifier
 
@@ -158,7 +171,35 @@ Before tuning the MLP's shape (depth, width, dropout), we fixed the training pro
 - **Run on the RTX 5070** (about 0.4 s per epoch, float results can differ slightly from the CPU). The Q2.1 linear baseline was trained on a CPU, so the report states the device of each table, or the baseline is rerun on the GPU (about 2 minutes) for a like-for-like comparison.
 - **Everything we tried is reported**, including the two candidates we did not choose, because the statement wants the search to be described.
 
-## 10. Q2.4: what an MLP assumes about images
+## 10. Q2.3: which design choices matter
+
+`scripts/part2/q2_3_ablation.py` takes the best MLP (depth 3, width 256, ReLU, dropout 0.3) and changes one factor at a time, with the same protocol and seeds 0, 1, 2. It writes to `part2/q2_3_ablation`. `scripts/part2/q2_3_confusion.py` reads the test predictions of the best MLP and draws the per-class accuracy and the confusion matrix (`figures/part2/q2_3_confusion.pdf`).
+
+| Variant | Val acc (%) | Test acc (%) |
+|---|---|---|
+| baseline (Adam, no flips, normalized) | 35.60 ± 0.75 | 30.17 ± 0.06 |
+| horizontal flips | 34.90 ± 0.40 | 30.23 ± 1.00 |
+| AdamW, weight decay 0.01 | 34.20 ± 1.15 | 27.97 ± 1.17 |
+| AdamW, weight decay 0.1 | 35.03 ± 0.93 | 28.60 ± 0.87 |
+| raw [0, 1] pixels (no normalization) | 28.50 ± 0.79 | 25.90 ± 0.70 |
+
+### Theory
+- **One factor at a time.** Each variant differs from the baseline in a single setting. If two things changed at once, we couldn't say which one caused a difference.
+- **What counts as a real difference.** A change matters only if it is larger than the spread between seeds (the std). Flips (-0.7 val) and weight decay (-0.6 to -1.4 val) are about the size of the std, so they are noise. Removing normalization costs 7.1 validation points, far more than any std, so it is real.
+- **Why normalization matters.** Raw pixels in [0, 1] are all positive and not centred, so the first layer's inputs have a large common offset and the gradients are badly scaled. Training is slower (best epochs 23-30 vs 13-17) and ends lower.
+- **Why flips and weight decay don't help here.** Dropout 0.3 and the narrow width already regularize the network. Our reading is that the limit is the information in flat pixels, not the amount of regularization. This is an interpretation, not something we tested.
+- **Confusion matrix.** Entry (row = true class, column = predicted class) counts how often a class is predicted as another. Normalizing each row by its sum gives, per true class, the share predicted as each class, so the diagonal is the per-class accuracy.
+- **Per-class results (3 seeds summed, 300 images per class).** Airplane is easiest (61.3%). Horse (9.3%) and dog (13.0%) are near chance (10%). The main confusions are dog -> cat (96 of 300), dog -> giraffe (74), motorcycle -> cat (56) and horse -> elephant (55). Confusions between unrelated objects suggest the MLP relies on colour and background more than on shape. We did not test this directly.
+
+### Decisions
+- **Baseline = the grid winner.** The ablation baseline reproduces the Q2.2 grid result (35.60 / 30.17), so the two tables agree.
+- **Everything varied is reported**, including variants that did not help, because the statement wants the search described.
+- **AdamW for weight decay.** In Adam, weight decay is mixed into the gradient and gets rescaled by the adaptive step size. AdamW applies it directly to the weights, which is what weight decay is meant to do.
+- **Confusion matrix from stored predictions.** `classify.py` saves the test predictions in each JSON, so the script needs no checkpoints and runs on any machine.
+- **Summed over seeds.** Adding the 3 confusion matrices gives 300 test images per class, so the percentages are less noisy than from one seed.
+- **The confusion script reads `part2/q2_2_mlp_search`**, the grid run, not `part2/q2_2_best`. See the open issue in section 11.
+
+## 11. Q2.4: what an MLP assumes about images
 
 The helpers are in Tommy's `src/part2/inductive_biases.py`, shared with the CNN in Q2.5, and `"permute"` in the config turns the pixel shuffling on. `scripts/part2/q2_4_mlp.py` uses them for the MLP: it draws what the first layer learned, tests the best MLP (`part2/q2_2_best`) on shifted test images, and retrains it on shuffled pixels. Drawing the weights and the shift test need the checkpoints, so they only run on the machine that trained the model; the script skips them elsewhere. `q2_5_cnn.py` repeats the shift and permutation tests with the CNN and plots the shift curves of the linear model, the MLP and the CNN together.
 
@@ -188,3 +229,4 @@ The helpers are in Tommy's `src/part2/inductive_biases.py`, shared with the CNN 
 - **One blank line before a top-level `class` or `def`.** Python's style guide (PEP 8) uses two. Check that each top-level `class` or `def` has two blank lines above it.
 - **Doing only part of a step that has several parts.** In 2c the new script was added but the function it imports was not, so it crashed with `ImportError: cannot import name ...`. When a step lists Part 1, 2, 3, tick them off one by one and run the test at the end.
 - **A file in the wrong folder.** In 3a `inductive_bias.py` went into `scripts/part2/` instead of `src/part2/`, so importing it from `src/` code failed with `ModuleNotFoundError`. Code that other code imports goes in `src/`, files you run go in `scripts/`.
+

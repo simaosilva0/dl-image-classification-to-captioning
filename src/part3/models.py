@@ -1,8 +1,8 @@
 """Q3.2: the captioner, in the style of Show and Tell (Vinyals et al., 2015).
 
 An image encoder (a Part 2 classifier without its output layer) turns the image into a feature
-vector f. A GRU decoder starts from h_0 = tanh(W_f f + b_f) and writes the caption one token at a
-time:
+vector f. A GRU decoder starts from h_0 = tanh(W_f LayerNorm(f) + b_f) and writes the caption one
+token at a time:
 
     x_t = embedding of the previous token,   h_t = GRU(x_t, h_{t-1}),   p(next token) = softmax(W h_t + b)
 """
@@ -32,6 +32,10 @@ class Captioner(nn.Module):
         encoder.layers[-1] = nn.Identity()                      # drop the classification layer
         self.encoder = encoder.requires_grad_(not freeze_encoder)
         self.freeze_encoder = freeze_encoder
+        # LayerNorm keeps f at a fixed scale. Without it, a trained encoder makes f grow so fast
+        # that tanh(W f + b) saturates: every image gets the same h_0 and the encoder's gradient
+        # vanishes (Q1.2), so the model writes one caption for all images.
+        self.feature_norm = nn.LayerNorm(feature_dim)
         self.init_hidden = nn.Linear(feature_dim, hidden_dim)   # image features -> h_0
         self.embedding = nn.Embedding(vocab_size, embed_dim)    # token id -> x_t
         self.gru = nn.GRU(embed_dim, hidden_dim, batch_first=True)
@@ -46,7 +50,8 @@ class Captioner(nn.Module):
 
     def start(self, images):
         """The first GRU state h_0 (1, B, hidden_dim), computed from the images (B, 3, 64, 64)."""
-        return torch.tanh(self.init_hidden(self.encoder(images))).unsqueeze(0)
+        f = self.feature_norm(self.encoder(images))
+        return torch.tanh(self.init_hidden(f)).unsqueeze(0)
 
     def forward(self, images, tokens):
         """Teacher forcing: the GRU reads the true tokens (B, T) and returns, at every position,

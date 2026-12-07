@@ -223,6 +223,31 @@ The helpers are in Tommy's `src/part2/inductive_biases.py`, shared with the CNN 
 - **For the MLP we draw the 16 hidden units whose weights changed most.** With 256 units, the strongest ones are the most readable, and the first 16 would be an arbitrary choice.
 - **The permuted run is a normal run** in `results/part2/q2_4_permuted/`, called `permuted_<run name>`. The script trains it only if it isn't there yet.
 
+## 11. Q2.5 extra: circular padding
+
+`q2_5_cnn.py` showed that the CNN loses only a little under a circular shift, but it still loses some (63.8% to 56.3% at 32 pixels). `scripts/part2/q2_5_circular.py` checks where that loss comes from: it retrains the chosen CNN (`cnn_32-64-128-256`, same config and seeds) with `padding_mode="circular"` (a new `CNN` argument, default `"zeros"`) and tests both on circularly shifted test images. Results in `results/part2/q2_5_cnn_circular/`.
+
+### Theory
+- **Circular padding.** The border is filled with the pixels of the opposite side instead of zeros, so the image behaves like a cylinder. Each convolution is then exactly the circulant matrix of Q1.1, and exactly equivariant to the cyclic shift.
+- **What is left: the 2x2 max poolings.** With stride 2 a pooling is only equivariant to even shifts. After 3 poolings the network is exactly invariant only to shifts that are multiples of 8 pixels (8, 16, 24, 32). A quick check on an untrained network: the output changes by 1e-8 for a shift of 8 and by 3e-3 for a shift of 3.
+
+### Results (RTX 3060 Ti, 3 seeds)
+| padding | val acc (%) | test acc (%) | test, circular shift 8 / 16 / 32 px (%) |
+|---|---|---|---|
+| zeros (the one in the report) | 67.30 ± 0.70 | 64.33 ± 1.56 | 61.40 / 58.53 / 56.30 * |
+| circular | 63.73 ± 1.14 | 58.97 ± 1.76 | 58.97 / 58.97 / 58.97 |
+
+\* The zero-padding val/test accuracies are from the current `results/part2/q2_5_cnn_search/` (Simão's re-run). The shifted accuracies of that row come from Tommy's earlier run (63.83% unshifted), because they need the checkpoints of the run, which are not in the repo.
+
+- **The theory holds.** With circular padding, shifts of 8, 16, 24 and 32 pixels give exactly the unshifted accuracy, std included. Other shifts (1, 3, 5, ...) only move it by about ±0.5 points, from the pooling.
+- **But full invariance costs about 5 points.** Zero padding tells the network where the border is, which gives it position information, and in these photos position helps: the main object tends to be in the centre, sky at the top, ground at the bottom. Circular padding throws that away and also mixes unrelated left and right edges.
+- **The two curves cross at about 16 pixels.** Real test images are not shifted, so the accuracy that matters is the unshifted one.
+
+### Decisions
+- **The report keeps the zero-padding CNN.** It was chosen on validation, and circular padding is worse there. This is an extra experiment that explains the shift curve, one sentence in the report.
+- **Same config, seeds and protocol**, so the only difference between the two networks is the padding.
+- **Shifts 0 to 8 one by one, then 12, 16, 24, 32**, to show the multiples-of-8 pattern.
+
 ## Common mistakes
 
 - **Missing newline at the end of a file.** Git shows `\ No newline at end of file` in a diff. Fix it once in VS Code: open Settings (Ctrl + ,) and tick "Files: Insert Final Newline".

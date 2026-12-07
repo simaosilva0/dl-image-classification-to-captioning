@@ -63,11 +63,13 @@ class CNN(nn.Module):
         kernel_size: odd size of the square convolution kernels (3 or 5)
         pool: "max" or "avg", the 2x2 pooling after each block but the last
         dropout: dropout probability before the output layer (0 = no dropout)
+        padding_mode: "zeros" (default) or "circular": the border is filled with the pixels of the
+            opposite side, so each convolution is exactly the circulant matrix of Q1.1
         num_classes: number of outputs (logits)
     """
 
     def __init__(self, channels=(16, 32, 64, 128), activation="relu", kernel_size=3, pool="max",
-                 dropout=0.0, num_classes=10):
+                 dropout=0.0, padding_mode="zeros", num_classes=10):
         super().__init__()
         activations = [activation] * len(channels) if isinstance(activation, str) else activation
         pooling = {"max": nn.MaxPool2d, "avg": nn.AvgPool2d}[pool]
@@ -75,7 +77,7 @@ class CNN(nn.Module):
         in_channels = 3                                       # RGB
         for i, out_channels in enumerate(channels):
             layers.append(nn.Conv2d(in_channels, out_channels, kernel_size,
-                                    padding=(kernel_size - 1) // 2))
+                                    padding=(kernel_size - 1) // 2, padding_mode=padding_mode))
             layers.append(ACTIVATIONS[activations[i]]())
             if i < len(channels) - 1:                         # no pooling after the last block
                 layers.append(pooling(2))

@@ -1,8 +1,10 @@
 """Q3.2: the CNN + GRU captioner.
 
 1. How the encoder (the Q2.5 CNN 32-64-128-256) starts: from random weights, or from our Q2.5
-   classifier (same seed), frozen or trained further with the decoder. Seed 0 of each, compared
-   on validation; we chose RUN by looking at that table.
+   classifier (same seed), frozen or trained further with the decoder. Seeds 0, 1 and 2 of each,
+   compared on validation (mean ± std). RUN: the encoders whose mean val BLEU-4 is within one std
+   of the best are tied, and among them we take the one with the fewest trained parameters (the
+   simplest). These runs are also the frozen vs jointly trained comparison of Q3.3(a)(ii).
 2. RUN over 3 seeds: val/test BLEU-4 and perplexity, the loss and perplexity curves
    (figures/part3/q3_2_curves.pdf), and the greedy captions of seed 0 for the first test image of
    each class (figures/part3/q3_2_examples.pdf): fixed in advance, not hand-picked.
@@ -32,7 +34,6 @@ ENCODERS = {
     "cnn_pretrained_frozen": {"pretrained": PRETRAINED, "freeze_encoder": True},
     "cnn_pretrained_finetuned": {"pretrained": PRETRAINED},                  # trained further
 }
-RUN = "cnn_pretrained_frozen"        # chosen: the best val BLEU-4 with seed 0 (first table)
 
 
 def runs_of(run_name):
@@ -51,17 +52,27 @@ def fmt(values):
     return f"{m:.2f} ± {s:.2f}"
 
 
-# 1. how the encoder starts: seed 0 of each, on validation only
+# 1. how the encoder starts: seeds 0, 1, 2 of each, on validation only
 for run_name in ENCODERS:
-    train_missing(run_name, [0])
-print("| encoder | val BLEU-4 | val perplexity | distinct val captions | best epoch | trained params |")
-print("|---|---|---|---|---|---|")
+    train_missing(run_name, DEFAULT_SEEDS)
+print("| encoder | val BLEU-4 | val perplexity | distinct val captions | best epochs "
+      "| trained params | total params |")
+print("|---|---|---|---|---|---|---|")
 for run_name in ENCODERS:
-    r = next(r for r in runs_of(run_name) if r["seed"] == 0)
-    m = r["metrics"]
-    print(f"| {run_name} | {m['best_val_bleu']:.2f} | {m['val_perplexity']:.2f} "
-          f"| {len(set(r['val_captions']))} / {len(r['val_captions'])} | {m['best_epoch']} "
-          f"| {r['num_params']:,} |")
+    rs = runs_of(run_name)
+    print(f"| {run_name} | {fmt([r['metrics']['best_val_bleu'] for r in rs])} "
+          f"| {fmt([r['metrics']['val_perplexity'] for r in rs])} "
+          f"| {fmt([len(set(r['val_captions'])) for r in rs])} "
+          f"| {','.join(str(r['metrics']['best_epoch']) for r in rs)} "
+          f"| {rs[0]['num_params']:,} | {rs[0]['num_params_total']:,} |")
+val_bleu = {run_name: mean_std([r["metrics"]["best_val_bleu"] for r in runs_of(run_name)])
+            for run_name in ENCODERS}
+best = max(val_bleu, key=lambda run_name: val_bleu[run_name][0])
+tied = [run_name for run_name in ENCODERS
+        if val_bleu[run_name][0] >= val_bleu[best][0] - val_bleu[best][1]]
+RUN = min(tied, key=lambda run_name: runs_of(run_name)[0]["num_params"])
+print(f"best mean val BLEU-4: {best}; within one std of it: {tied}; "
+      f"chosen (fewest trained parameters): {RUN}")
 
 # 2. the chosen one over 3 seeds
 train_missing(RUN, DEFAULT_SEEDS)

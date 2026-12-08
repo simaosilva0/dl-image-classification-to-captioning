@@ -1,11 +1,11 @@
-"""Building blocks shared by every training run in Parts 2 and 3: seeding, the data with its
-normalization statistics, and the optimizer and learning-rate schedule chosen in a config dict."""
+# Things every training run of Parts 2 and 3 needs: seeding, the data with its normalization
+# statistics, and the optimizer and learning-rate schedule chosen in a config dict.
 
-import functools
 import os
 
-# Needed for deterministic matrix products on a GPU; must be set before the GPU is first used.
-os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+# needed for deterministic matrix products on a GPU (must be set before the GPU is first used)
+if "CUBLAS_WORKSPACE_CONFIG" not in os.environ:
+    os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
 
 import torch
 
@@ -13,45 +13,53 @@ from data import channel_stats
 from load_data import load_coco_dominant10
 from train import set_seed
 
+# the dataset is loaded only once, by the first call to get_data()
+loaded_data = None
 
+
+# Seed every random generator and make PyTorch deterministic, so a seed always gives the same run.
 def make_deterministic(seed):
-    """Seed all random number generators (the skeleton's set_seed) and make PyTorch use only
-    deterministic algorithms, so the same seed on the same machine gives the same numbers."""
     set_seed(seed)
     torch.use_deterministic_algorithms(True)
     torch.backends.cudnn.benchmark = False
 
 
-@functools.cache
+# The dataset and the per-channel mean and std of the training images.
 def get_data():
-    """The dataset and the per-channel (mean, std) of the TRAINING images, loaded once."""
-    data = load_coco_dominant10()
-    mean, std = channel_stats(data["train"]["images"])
-    return data, mean, std
+    global loaded_data
+    if loaded_data is None:
+        data = load_coco_dominant10()
+        mean, std = channel_stats(data["train"]["images"])
+        loaded_data = (data, mean, std)
+    return loaded_data
 
 
+# Build the optimizer named in config["optimizer"] ("sgd", "adam" or "adamw").
 def make_optimizer(config, parameters):
-    """config["optimizer"] is "sgd", "adam" or "adamw"; also uses lr, momentum, weight_decay."""
     name = config["optimizer"]
+    lr = config["lr"]
+    weight_decay = config["weight_decay"]
+
     if name == "sgd":
-        return torch.optim.SGD(parameters, lr=config["lr"], momentum=config["momentum"],
-                               weight_decay=config["weight_decay"])
+        return torch.optim.SGD(parameters, lr=lr, momentum=config["momentum"],
+                               weight_decay=weight_decay)
     if name == "adam":
-        return torch.optim.Adam(parameters, lr=config["lr"], weight_decay=config["weight_decay"])
+        return torch.optim.Adam(parameters, lr=lr, weight_decay=weight_decay)
     if name == "adamw":
-        return torch.optim.AdamW(parameters, lr=config["lr"], weight_decay=config["weight_decay"])
+        return torch.optim.AdamW(parameters, lr=lr, weight_decay=weight_decay)
     raise ValueError(f"unknown optimizer {name!r}")
 
 
+# Build the learning-rate schedule named in config["schedule"] ("none", "cosine" or "step").
 def make_scheduler(config, optimizer):
-    """config["schedule"] is "none", "cosine" (lr goes smoothly down to 0 over config["epochs"])
-    or "step" (lr is multiplied by config["gamma"] every config["step_size"] epochs).
-    The skeleton's train() steps the scheduler once per epoch."""
     name = config["schedule"]
+
     if name == "none":
         return None
+    # cosine: the lr goes smoothly down to 0 over all the epochs
     if name == "cosine":
         return torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=config["epochs"])
+    # step: the lr is multiplied by gamma every step_size epochs
     if name == "step":
         return torch.optim.lr_scheduler.StepLR(optimizer, step_size=config["step_size"],
                                                gamma=config["gamma"])

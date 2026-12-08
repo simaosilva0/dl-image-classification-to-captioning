@@ -1,60 +1,87 @@
-"""Q3.1: our tokenizer and word-level vocabulary, built from the training captions only.
-
-    vocab = Vocabulary.from_captions(data["train"]["captions"], min_count=5)
-    ids = vocab.encode("A dog on a bed.")    # ids of <bos> a dog on a bed . <eos>
-    vocab.decode(ids)                        # ["a", "dog", "on", "a", "bed", "."]
-    caption_loaders(data, vocab.encode, vocab.pad_id, batch_size=64)    # the skeleton's loaders
-"""
+# Q3.1: our tokenizer and word-level vocabulary, built from the training captions only.
+#     vocab = Vocabulary.from_captions(data["train"]["captions"], min_count=5)
+#     vocab.encode("A dog on a bed.")  gives the ids of  <bos> a dog on a bed . <eos>
 
 import string
 from collections import Counter
 
-SPECIALS = ("<pad>", "<unk>", "<bos>", "<eos>")        # ids 0, 1, 2, 3
+# the special tokens, with ids 0, 1, 2, 3
+SPECIALS = ("<pad>", "<unk>", "<bos>", "<eos>")
 
 
+# Lowercase a caption, put spaces around punctuation and split it: "A bus." -> ["a", "bus", "."]
 def tokenize(caption):
-    """Lowercase, put a space around every punctuation character, split on whitespace:
-    "A double-decker bus." -> ["a", "double", "-", "decker", "bus", "."]"""
-    spaced = "".join(f" {c} " if c in string.punctuation else c for c in caption.lower())
+    spaced = ""
+    for char in caption.lower():
+        if char in string.punctuation:
+            spaced += " " + char + " "
+        else:
+            spaced += char
     return spaced.split()
 
 
+# How many times each token appears in a list with the captions of every image.
 def word_counts(captions):
-    """How many times each token appears in N lists of captions, e.g. data["train"]["captions"]."""
-    return Counter(token for image_captions in captions for caption in image_captions
-                   for token in tokenize(caption))
+    counts = Counter()
+    for image_captions in captions:
+        for caption in image_captions:
+            for token in tokenize(caption):
+                counts[token] += 1
+    return counts
 
 
+# The 4 special tokens, then the frequent training tokens (most frequent first). Others are <unk>.
 class Vocabulary:
-    """The 4 special tokens, then the tokens seen at least `min_count` times in the training
-    captions, most frequent first. Every other token becomes <unk>."""
 
+    # Build the vocabulary from a list of words (without the special tokens).
     def __init__(self, words):
-        self.tokens = list(SPECIALS) + list(words)                     # id -> token
-        self.ids = {token: i for i, token in enumerate(self.tokens)}   # token -> id
-        self.pad_id, self.unk_id, self.bos_id, self.eos_id = range(len(SPECIALS))
+        # id -> token
+        self.tokens = list(SPECIALS) + list(words)
+        # token -> id
+        self.ids = {}
+        for i in range(len(self.tokens)):
+            self.ids[self.tokens[i]] = i
 
+        self.pad_id = 0
+        self.unk_id = 1
+        self.bos_id = 2
+        self.eos_id = 3
+
+    # The vocabulary of the tokens seen at least min_count times in the captions.
     @classmethod
     def from_captions(cls, captions, min_count):
         counts = word_counts(captions)
-        frequent = [w for w, n in counts.items() if n >= min_count]
-        return cls(sorted(frequent, key=lambda w: (-counts[w], w)))
+        frequent = []
+        for word in counts:
+            if counts[word] >= min_count:
+                frequent.append(word)
 
+        # most frequent first; words with the same count stay in alphabetical order (sort is stable)
+        frequent.sort()
+        frequent.sort(key=counts.get, reverse=True)
+        return cls(frequent)
+
+    # Number of tokens, special ones included.
     def __len__(self):
         return len(self.tokens)
 
+    # Caption string -> token ids, with <bos> first and <eos> last.
     def encode(self, caption):
-        """Caption string -> token ids, <bos> first and <eos> last (the `encode` that data.py asks for)."""
-        return ([self.bos_id] + [self.ids.get(token, self.unk_id) for token in tokenize(caption)]
-                + [self.eos_id])
+        ids = [self.bos_id]
+        for token in tokenize(caption):
+            if token in self.ids:
+                ids.append(self.ids[token])
+            else:
+                ids.append(self.unk_id)
+        ids.append(self.eos_id)
+        return ids
 
+    # Token ids -> tokens, up to the first <eos> and without <bos> and <pad> (<unk> stays).
     def decode(self, ids):
-        """Token ids -> tokens, up to the first <eos> and without <bos> and <pad>, as the metrics
-        expect. <unk> stays: it never matches a reference word."""
         tokens = []
         for i in ids:
             if i == self.eos_id:
                 break
-            if i not in (self.bos_id, self.pad_id):
+            if i != self.bos_id and i != self.pad_id:
                 tokens.append(self.tokens[i])
         return tokens

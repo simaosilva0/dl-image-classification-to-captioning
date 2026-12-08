@@ -1,13 +1,7 @@
-"""Q3.2: train and evaluate one captioner with the skeleton's train(), as part2/classify.py does for
-the classifiers.
+# Q3.2: train and evaluate one captioner with the skeleton's train(), like part2/classify.py does
+# for the classifiers. Usage: run_seeds({"experiment": "part3/q3_2_captioner", "run_name": "cnn_gru"})
+# trains seeds 0, 1, 2. Keys left out of a config take their value from DEFAULT_CONFIG.
 
-    from part3.caption import run_seeds
-    run_seeds({"experiment": "part3/q3_2_captioner", "run_name": "cnn_gru"})   # seeds 0, 1, 2
-
-Keys left out of a config take their value from DEFAULT_CONFIG.
-"""
-
-import functools
 import math
 
 import torch
@@ -24,8 +18,8 @@ from results import REPO_ROOT, checkpoint_path, mean_std, save_result
 from train import count_parameters, get_device, train
 
 DEFAULT_SEEDS = (0, 1, 2)
-MAX_LENGTH = 30     # a generated caption stops here if <eos> has not come (99% of the training
-                    # captions have at most 20 tokens)
+# a generated caption stops here if <eos> has not come (99% of the training captions have at most 20 tokens)
+MAX_LENGTH = 30
 
 DEFAULT_CONFIG = {
     "experiment": None,       # required
@@ -52,105 +46,132 @@ DEFAULT_CONFIG = {
     "grad_clip": 5.0,
 }
 
+# the vocabularies built so far, by min_count (each one is built only once)
+vocab_cache = {}
 
+
+# Fill in the missing keys of a config from DEFAULT_CONFIG (stops on an unknown or missing key).
 def full_config(config):
-    """Fill in the missing keys from DEFAULT_CONFIG. Stops on a misspelled or missing key."""
-    unknown = set(config) - set(DEFAULT_CONFIG)
+    unknown = []
+    for key in config:
+        if key not in DEFAULT_CONFIG:
+            unknown.append(key)
     if unknown:
         raise KeyError(f"unknown config keys: {sorted(unknown)}")
-    config = {**DEFAULT_CONFIG, **config}
-    for key in ("experiment", "run_name"):
-        if config[key] is None:
+
+    full = dict(DEFAULT_CONFIG)
+    for key in config:
+        full[key] = config[key]
+
+    for key in ["experiment", "run_name"]:
+        if full[key] is None:
             raise KeyError(f"the config needs {key!r}")
-    return config
+    return full
 
 
-@functools.cache
+# The vocabulary of the training captions (Q3.1).
 def get_vocab(min_count):
-    """The vocabulary of the training captions (Q3.1), built once."""
-    data, _, _ = get_data()
-    return Vocabulary.from_captions(data["train"]["captions"], min_count)
+    if min_count not in vocab_cache:
+        data, _, _ = get_data()
+        vocab_cache[min_count] = Vocabulary.from_captions(data["train"]["captions"], min_count)
+    return vocab_cache[min_count]
 
 
+# The 5 reference captions of every image of a split, tokenized with our tokenizer.
 def references(split):
-    """The 5 reference captions of every image of a split, tokenized with our tokenizer."""
     data, _, _ = get_data()
-    return [[tokenize(caption) for caption in captions] for captions in data[split]["captions"]]
+    all_refs = []
+    for captions in data[split]["captions"]:
+        refs = []
+        for caption in captions:
+            refs.append(tokenize(caption))
+        all_refs.append(refs)
+    return all_refs
 
 
+# A loader with one item per image, in dataset order (not shuffled): the images to caption.
 def image_loader(split, batch_size):
-    """One item per image, in dataset order (not shuffled): the images to caption."""
     data, mean, std = get_data()
-    return DataLoader(ImageDataset(data[split]["images"], data[split]["labels"], mean, std),
-                      batch_size=batch_size)
+    dataset = ImageDataset(data[split]["images"], data[split]["labels"], mean, std)
+    return DataLoader(dataset, batch_size=batch_size)
 
 
+# The captioner of a config. With a pretrained encoder and a seed, it starts from that Part 2 checkpoint.
 def build_captioner(config, vocab_size, seed=None):
-    """The captioner of a config. With config["pretrained"] and a seed, the encoder starts from
-    the weights that Part 2 saved for that classifier and seed."""
     encoder = build_model(config["encoder"])
     if config["pretrained"] is not None and seed is not None:
         experiment, run_name = config["pretrained"].rsplit("/", 1)
-        encoder.load_state_dict(torch.load(checkpoint_path(experiment, run_name, seed),
-                                           map_location="cpu", weights_only=True))
+        path = checkpoint_path(experiment, run_name, seed)
+        encoder.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
     return Captioner(encoder, vocab_size, config["embed_dim"], config["hidden_dim"],
                      config["dropout"], config["freeze_encoder"])
 
 
+# Token-level cross-entropy with teacher forcing (the <pad> targets are ignored).
+# Each row of `captions` is <bos> w1 ... wL <eos> <pad> ... <pad>: the GRU reads every position
+# but the last and must predict the token that follows.
 def caption_loss(model, images, captions, pad_id, reduction="mean"):
-    """Token-level cross-entropy with teacher forcing. Each row of `captions` is
-    <bos> w1 ... wL <eos> <pad> ... <pad>: the GRU reads every position but the last and must
-    predict the token that follows. Targets equal to <pad> are left out (ignore_index), so the
-    padding never counts in the loss or in its gradient."""
-    logits = model(images, captions[:, :-1])     # reads:   <bos> w1 ... wL  <eos> <pad> ...
-    targets = captions[:, 1:]                    # predicts: w1  w2 ... <eos> <pad> <pad> ...
+    inputs = captions[:, :-1]     # <bos> w1 ... wL  <eos> <pad> ...
+    targets = captions[:, 1:]     # w1  w2 ... <eos> <pad> <pad> ...
+    logits = model(images, inputs)
     return F.cross_entropy(logits.flatten(0, 1), targets.flatten(), ignore_index=pad_id,
                            reduction=reduction)
 
 
+# Cross-entropy per real token over a whole caption loader (its exp is the perplexity).
 @torch.no_grad()
 def mean_token_loss(model, loader, pad_id):
-    """Cross-entropy per real token over a whole caption loader (exp of it: the perplexity)."""
     model.eval()
     device = next(model.parameters()).device
-    total, count = 0.0, 0
+    total = 0.0
+    count = 0
     for images, captions in loader:
-        images, captions = images.to(device), captions.to(device)
+        images = images.to(device)
+        captions = captions.to(device)
         total += caption_loss(model, images, captions, pad_id, reduction="sum").item()
         count += (captions[:, 1:] != pad_id).sum().item()
     return total / count
 
 
+# Greedy decoding of a batch of images: always feed back the most probable token. Returns lists of tokens.
 @torch.no_grad()
 def greedy_decode(model, images, vocab, max_length=MAX_LENGTH):
-    """Greedy decoding: start from <bos> and feed back the most probable token at every step,
-    until every caption has produced <eos> (or max_length tokens). Returns B lists of tokens."""
     h = model.start(images)
     tokens = torch.full((len(images),), vocab.bos_id, device=images.device)
     finished = torch.zeros(len(images), dtype=torch.bool, device=images.device)
     generated = []
-    for _ in range(max_length):
+    for step in range(max_length):
         scores, h = model.step(tokens, h)
         tokens = scores.argmax(dim=1)
         generated.append(tokens)
-        finished |= tokens == vocab.eos_id
+        # stop when every caption has produced <eos>
+        finished = finished | (tokens == vocab.eos_id)
         if finished.all():
             break
-    return [vocab.decode(row) for row in torch.stack(generated, dim=1).tolist()]
+
+    # (B, steps) -> one list of tokens per image
+    generated = torch.stack(generated, dim=1).tolist()
+    captions = []
+    for row in generated:
+        captions.append(vocab.decode(row))
+    return captions
 
 
+# One greedy caption (a list of tokens) for every image of an image loader, in order.
 @torch.no_grad()
 def generate(model, loader, vocab):
-    """One greedy caption (a list of tokens) for every image of an image loader, in order."""
     model.eval()
     device = next(model.parameters()).device
-    return [caption for images, _ in loader
-            for caption in greedy_decode(model, images.to(device), vocab)]
+    captions = []
+    for images, _ in loader:
+        batch_captions = greedy_decode(model, images.to(device), vocab)
+        for caption in batch_captions:
+            captions.append(caption)
+    return captions
 
 
+# Train one captioner with one seed, keep the epoch with the best val BLEU-4, test it and save everything.
 def run_experiment(config, seed, verbose=True):
-    """Train one captioner with one seed, keep the epoch with the best val BLEU-4, test it, save
-    it all. Returns the result dict that is also saved as JSON."""
     config = full_config(config)
     data, mean, std = get_data()
     vocab = get_vocab(config["min_count"])
@@ -162,17 +183,27 @@ def run_experiment(config, seed, verbose=True):
     val_references = references("validation")
 
     model = build_captioner(config, len(vocab), seed).to(get_device())
-    optimizer = make_optimizer(config, [p for p in model.parameters() if p.requires_grad])
+    # only the parameters that are trained (not a frozen encoder)
+    trained_parameters = []
+    for p in model.parameters():
+        if p.requires_grad:
+            trained_parameters.append(p)
+    optimizer = make_optimizer(config, trained_parameters)
 
+    # loss of one mini-batch, for train()
     def loss_fn(model, batch):
         images, captions = batch
         return caption_loss(model, images, captions, vocab.pad_id)
 
-    val_loss, val_bleu = [], []                  # one value per epoch, for the curves
+    # one value per epoch, for the curves
+    val_loss = []
+    val_bleu = []
+
+    # val loss and BLEU-4 after each epoch; train() keeps the epoch with the best BLEU-4
     def val_score_fn(model):
         val_loss.append(mean_token_loss(model, val_loader, vocab.pad_id))
         val_bleu.append(bleu4(generate(model, val_images, vocab), val_references))
-        return val_bleu[-1]                      # the epoch with the best val BLEU-4 is kept
+        return val_bleu[-1]
 
     history = train(model, optimizer, loss_fn, train_loader, val_score_fn,
                     epochs=config["epochs"], scheduler=make_scheduler(config, optimizer),
@@ -184,6 +215,18 @@ def run_experiment(config, seed, verbose=True):
     checkpoint = checkpoint_path(config["experiment"], config["run_name"], seed)
     checkpoint.parent.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), checkpoint)
+
+    # the captions are saved as strings (.split() gives the tokens back)
+    val_strings = []
+    for caption in val_captions:
+        val_strings.append(" ".join(caption))
+    test_strings = []
+    for caption in test_captions:
+        test_strings.append(" ".join(caption))
+
+    num_params_total = 0
+    for p in model.parameters():
+        num_params_total += p.numel()
 
     best = history["best_epoch"]                 # counts from 1
     result = {
@@ -202,11 +245,11 @@ def run_experiment(config, seed, verbose=True):
             "test_bleu": bleu4(test_captions, references("test")),
             "test_perplexity": math.exp(mean_token_loss(model, test_loader, vocab.pad_id)),
         },
-        "val_captions": [" ".join(caption) for caption in val_captions],     # .split() gives the tokens back
-        "test_captions": [" ".join(caption) for caption in test_captions],
+        "val_captions": val_strings,
+        "test_captions": test_strings,
         "vocab_size": len(vocab),
-        "num_params": count_parameters(model),                     # the trained ones
-        "num_params_total": sum(p.numel() for p in model.parameters()),
+        "num_params": count_parameters(model),    # the trained ones
+        "num_params_total": num_params_total,
         "device": str(get_device()),
         "torch_version": torch.__version__,
         "checkpoint": str(checkpoint.relative_to(REPO_ROOT)),
@@ -217,21 +260,28 @@ def run_experiment(config, seed, verbose=True):
     return result
 
 
+# Run the experiment once per seed, then print the mean ± std of the val and test BLEU-4.
 def run_seeds(config, seeds=DEFAULT_SEEDS, verbose=True):
-    """run_experiment once per seed, then print the mean ± std of the val and test BLEU-4."""
     results = []
     for seed in seeds:
         print(f"=== {config['experiment']} / {config['run_name']} / seed {seed} ===")
         results.append(run_experiment(config, seed, verbose))
-    val_mean, val_std = mean_std([r["metrics"]["best_val_bleu"] for r in results])
-    test_mean, test_std = mean_std([r["metrics"]["test_bleu"] for r in results])
+
+    val_bleus = []
+    test_bleus = []
+    for result in results:
+        val_bleus.append(result["metrics"]["best_val_bleu"])
+        test_bleus.append(result["metrics"]["test_bleu"])
+    val_mean, val_std = mean_std(val_bleus)
+    test_mean, test_std = mean_std(test_bleus)
+
     print(f"{config['run_name']}, seeds {list(seeds)}: val BLEU-4 {val_mean:.2f} ± {val_std:.2f}, "
           f"test BLEU-4 {test_mean:.2f} ± {test_std:.2f}")
     return results
 
 
+# Rebuild the captioner of a saved result and load its trained weights (Q3.3, Q3.4).
 def load_trained_captioner(result):
-    """Rebuild the captioner of a saved result and load its checkpoint (Q3.3, Q3.4)."""
     model = build_captioner(result["config"], result["vocab_size"])
     checkpoint = checkpoint_path(result["experiment"], result["run_name"], result["seed"])
     model.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True))

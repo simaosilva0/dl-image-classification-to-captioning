@@ -1,14 +1,7 @@
-"""Q3.4: beam search decoding.
-
-Greedy decoding keeps one partial caption and always adds the most probable next token. Beam
-search keeps the `beam_size` partial captions with the highest log-probability, extends each of
-them with every token of the vocabulary, and again keeps the best `beam_size`. A caption that
-produces <eos> is finished and set aside. With beam_size = 1 it is exactly greedy decoding.
-
-    finished = beam_search(model, image, vocab, beam_size=3)     # one image
-    ids = best_caption(finished, length_norm=True)
-    captions = generate_beam(model, image_loader, vocab, beam_size=3)   # a whole split
-"""
+# Q3.4: beam search decoding.
+# Beam search keeps the beam_size partial captions with the highest log-probability, extends each
+# with every token, and again keeps the best beam_size. A caption that produces <eos> is finished
+# and set aside. With beam_size = 1 it is exactly greedy decoding.
 
 import math
 
@@ -18,35 +11,40 @@ import torch.nn.functional as F
 from part3.caption import MAX_LENGTH
 
 
+# Beam search for one image (3, 64, 64); the model must be in eval mode.
+# Returns the finished captions as a list of (ids, log_prob), where ids end with <eos> and
+# log_prob = log p(ids | image). If max_length is reached first, the unfinished beams are added too.
 @torch.no_grad()
 def beam_search(model, image, vocab, beam_size, max_length=MAX_LENGTH):
-    """Beam search for one image (3, 64, 64). The model must be in eval mode.
-
-    Returns the finished captions as a list of (ids, log_prob): ids are the generated token ids
-    (without <bos>, ending with <eos>), and log_prob = log p(ids | image), the sum of the
-    log-probabilities of every token. There are beam_size of them, unless max_length was
-    reached first: then the unfinished beams are returned too (without <eos>).
-    """
-    h = model.start(image.unsqueeze(0))                           # (1, 1, hidden): one beam
-    beams = [[]]                                                  # the token ids of each beam
-    scores = torch.zeros(1, device=image.device)                  # log p of each beam
-    last = torch.tensor([vocab.bos_id], device=image.device)      # the last token of each beam
+    device = image.device
+    # start with a single beam: no tokens yet, log p = 0, last token <bos>
+    h = model.start(image.unsqueeze(0))                 # (1, 1, hidden)
+    beams = [[]]                                        # the token ids of each beam
+    scores = torch.zeros(1, device=device)              # log p of each beam
+    last = torch.tensor([vocab.bos_id], device=device)  # the last token of each beam
     finished = []
 
-    for _ in range(max_length):
-        logits, h = model.step(last, h)                           # (n, V), (1, n, hidden)
-        log_probs = F.log_softmax(logits, dim=1)                  # log p(next token | beam)
-        candidates = scores.unsqueeze(1) + log_probs              # (n, V): log p of beam + token
+    for step in range(max_length):
+        logits, h = model.step(last, h)                 # (n, V), (1, n, hidden)
+        log_probs = F.log_softmax(logits, dim=1)        # log p(next token | beam)
+        # candidates[b, t] = log p of beam b followed by token t
+        candidates = scores.unsqueeze(1) + log_probs
 
         # the best k extensions over all beams, where k = the beams that are not finished yet
         k = beam_size - len(finished)
         vocab_size = log_probs.shape[1]
-        top_scores, top_indices = candidates.flatten().topk(k)
+        top = candidates.flatten().topk(k)
+        top_scores = top.values.tolist()
+        top_indices = top.indices.tolist()
 
-        new_beams, new_scores, new_last, parents = [], [], [], []
-        for score, index in zip(top_scores.tolist(), top_indices.tolist()):
-            parent = index // vocab_size                          # which beam it extends
-            token = index % vocab_size                            # with which token
+        new_beams = []
+        new_scores = []
+        new_last = []
+        parents = []
+        for j in range(k):
+            score = top_scores[j]
+            parent = top_indices[j] // vocab_size       # which beam it extends
+            token = top_indices[j] % vocab_size         # with which token
             ids = beams[parent] + [token]
             if token == vocab.eos_id:
                 finished.append((ids, score))
@@ -57,41 +55,48 @@ def beam_search(model, image, vocab, beam_size, max_length=MAX_LENGTH):
                 parents.append(parent)
 
         beams = new_beams
-        if not beams:                                             # all beam_size have finished
+        # stop when all beam_size captions have finished
+        if len(beams) == 0:
             break
-        scores = torch.tensor(new_scores, device=image.device)
-        last = torch.tensor(new_last, device=image.device)
-        h = h[:, parents]                                         # each beam keeps its parent's state
+        scores = torch.tensor(new_scores, device=device)
+        last = torch.tensor(new_last, device=device)
+        # each beam keeps the GRU state of the beam it came from
+        h = h[:, parents]
 
-    for ids, score in zip(beams, scores.tolist()):                # max_length reached
-        finished.append((ids, score))
+    # max_length reached: the unfinished beams count too
+    scores = scores.tolist()
+    for j in range(len(beams)):
+        finished.append((beams[j], scores[j]))
     return finished
 
 
+# The ids of the best finished caption: by log-probability, or by log-probability / length.
 def best_caption(finished, length_norm):
-    """The ids of the best finished caption: the highest log-probability, or, with length_norm,
-    the highest log-probability divided by the number of tokens (<eos> included)."""
-    best_ids, best_score = None, -math.inf
+    best_ids = None
+    best_score = -math.inf
     for ids, log_prob in finished:
         score = log_prob
         if length_norm:
+            # the length counts <eos>
             score = log_prob / len(ids)
         if score > best_score:
-            best_ids, best_score = ids, score
+            best_ids = ids
+            best_score = score
     return best_ids
 
 
+# Beam search for every image of an image loader, in order.
+# The search does not depend on the ranking, so it runs once and gives both:
+# {False: captions ranked by log-probability, True: ranked with length normalization}.
 @torch.no_grad()
 def generate_beam(model, loader, vocab, beam_size):
-    """Beam search for every image of an image loader, in order. The search does not depend on
-    the ranking, so it runs once and gives both: {False: captions ranked by log-probability,
-    True: captions ranked with length normalization}, each caption a list of tokens."""
     model.eval()
     device = next(model.parameters()).device
     captions = {False: [], True: []}
     for images, _ in loader:
         for image in images.to(device):
             finished = beam_search(model, image, vocab, beam_size)
-            for length_norm in (False, True):
-                captions[length_norm].append(vocab.decode(best_caption(finished, length_norm)))
+            for length_norm in [False, True]:
+                ids = best_caption(finished, length_norm)
+                captions[length_norm].append(vocab.decode(ids))
     return captions

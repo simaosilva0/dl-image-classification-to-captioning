@@ -1,13 +1,6 @@
-"""Q2.4 (and Q2.5): probes of what a classifier assumes about images. Model-agnostic, so the
-same functions are reused for the CNN.
-
-    pixel_permutation(seed)            one fixed random order of the 64 x 64 pixel positions
-    permute_data(data, permutation)    the dataset with that order applied to every image
-    shift_images(images, k)            move images k pixels to the right (left edge = 0)
-    shifted_accuracies(result, shifts) test accuracy of a saved model on shifted test images
-    initial_model(result)              the same model with the random weights it STARTED from
-    show_weight_images(...)            draw weight vectors of 3 * 64 * 64 numbers as images
-"""
+# Q2.4 (and Q2.5): tests of what a classifier assumes about images, such as permuting the
+# pixels, shifting the test images, and drawing first-layer weights as images.
+# Nothing here depends on the model, so the same functions are used for the MLP and the CNN.
 
 import matplotlib.pyplot as plt
 import torch
@@ -19,32 +12,35 @@ from part2.classify import load_trained_model
 from part2.models import build_model
 from results import REPO_ROOT
 
-HEIGHT = WIDTH = 64
+HEIGHT = 64
+WIDTH = 64
 
 
+# A fixed random order of the 64 * 64 pixel positions (the 3 channels of a pixel move together).
 def pixel_permutation(seed):
-    """A fixed random permutation of the 64 * 64 pixel POSITIONS (the 3 channels of a pixel
-    move together), from its own random generator so it doesn't touch the training seeds."""
+    # its own random generator, so the training seeds are not touched
     generator = torch.Generator().manual_seed(seed)
     return torch.randperm(HEIGHT * WIDTH, generator=generator)
 
 
+# A copy of the dataset where the pixels of every image (all splits) are put in that order.
 def permute_data(data, permutation):
-    """A copy of the dataset dict in which every image (all splits) has its pixels reordered.
-    The per-channel mean and std don't change: every channel keeps the same pixel values."""
     permuted = {}
-    for split, d in data.items():
-        images = d["images"]                                     # (N, 3, 64, 64)
-        flat = images.flatten(start_dim=2)                       # (N, 3, 4096)
-        permuted[split] = {**d, "images": flat[:, :, permutation].view_as(images)}
+    for split in data:
+        images = data[split]["images"]                  # (N, 3, 64, 64)
+        flat = images.flatten(start_dim=2)              # (N, 3, 4096)
+        permuted_images = flat[:, :, permutation].view_as(images)
+
+        # same dict as before, only with the new images
+        permuted[split] = dict(data[split])
+        permuted[split]["images"] = permuted_images
     return permuted
 
 
+# Shift (N, C, H, W) images k pixels to the right.
+# The k new columns on the left are 0 (the average colour after normalization), or with
+# circular=True the k columns that went out on the right (the cyclic shift of Q1.1).
 def shift_images(images, k, circular=False):
-    """Shift (N, C, H, W) images k pixels to the right. The k columns that come in on the left
-    are 0, which after normalization is the average colour of the training set. With
-    circular=True they are the k columns that went out on the right (no content is lost, as in
-    the cyclic shift S of Q1.1)."""
     if k == 0:
         return images
     if circular:
@@ -54,44 +50,54 @@ def shift_images(images, k, circular=False):
     return shifted
 
 
+# Test accuracy of a saved model on the test images shifted by each k in `shifts`.
 @torch.no_grad()
 def shifted_accuracies(result, shifts, circular=False):
-    """Test accuracy of the checkpoint of a saved result on the (normalized) test images
-    shifted by each k in `shifts` (see shift_images). Returns a list, one accuracy per shift."""
     data, mean, std = get_data()
     model = load_trained_model(result)
     test = image_datasets(data, mean, std)["test"]
-    images, labels = test.images, data["test"]["labels"]
+    images = test.images
+    labels = data["test"]["labels"]
+
     accuracies = []
     for k in shifts:
-        predictions = torch.cat([model(batch).argmax(dim=1)
-                                 for batch in shift_images(images, k, circular).split(256)])
+        shifted = shift_images(images, k, circular)
+
+        # predict in batches of 256 images
+        predictions = []
+        for batch in shifted.split(256):
+            predictions.append(model(batch).argmax(dim=1))
+        predictions = torch.cat(predictions)
+
         accuracies.append(accuracy(predictions, labels))
     return accuracies
 
 
+# The model of a saved result with the random weights it started from, before training.
 def initial_model(result):
-    """The model of a saved result with its INITIAL random weights. run_experiment builds the
-    model right after make_deterministic(seed), so doing the same gives exactly the same start.
-    trained weights - initial weights = what training changed (the random start is removed)."""
+    # run_experiment builds the model right after make_deterministic(seed), so this gives the same start
     make_deterministic(result["seed"])
-    return build_model(result["config"]["model"]).eval()
+    model = build_model(result["config"]["model"])
+    return model.eval()
 
 
+# Draw each row of `weights` (n, 3 * 64 * 64) as a 64 x 64 colour image and save the figure.
 def show_weight_images(weights, titles, filename, columns=8):
-    """Draw each row of `weights` (n, 3 * 64 * 64) as a 64 x 64 colour image. Each image is
-    rescaled to [0, 1] on its own (min -> black, max -> white), so only its pattern matters,
-    not its overall size. Saves to figures/<filename> and returns the path."""
     n = len(weights)
     rows = (n + columns - 1) // columns
     fig, axes = plt.subplots(rows, columns, figsize=(1.6 * columns, 1.8 * rows), squeeze=False)
-    for ax in axes.flat:
+    axes = axes.flatten()
+    for ax in axes:
         ax.axis("off")
-    for ax, w, title in zip(axes.flat, weights, titles):
-        image = w.detach().view(3, HEIGHT, WIDTH)
+
+    for i in range(n):
+        image = weights[i].detach().view(3, HEIGHT, WIDTH)
+        # rescale each image to [0, 1] on its own, so only its pattern matters
         image = (image - image.min()) / (image.max() - image.min())
-        ax.imshow(image.permute(1, 2, 0))                   # (3, H, W) -> (H, W, 3) for imshow
-        ax.set_title(title, fontsize=8)
+        # imshow wants (H, W, 3)
+        axes[i].imshow(image.permute(1, 2, 0))
+        axes[i].set_title(titles[i], fontsize=8)
+
     fig.tight_layout()
     path = REPO_ROOT / "figures" / filename
     path.parent.mkdir(parents=True, exist_ok=True)

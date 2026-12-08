@@ -1,16 +1,7 @@
-"""Train and evaluate one classification model (Part 2) with the skeleton's train().
-
-    from part2.classify import run_seeds
-    config = {
-        "experiment": "part2/q2_2_mlp_search",     # folder in results/ and checkpoints/
-        "run_name": "d2_w512_relu_p0.2",           # one name per configuration
-        "model": {"name": "mlp", "depth": 2, "width": 512, "activation": "relu", "dropout": 0.2},
-        "optimizer": "adam", "lr": 1e-3,
-    }
-    run_seeds(config)                              # seeds 0, 1, 2, then prints mean ± std
-
-Keys left out of a config take their value from DEFAULT_CONFIG.
-"""
+# Train and evaluate one classification model (Part 2) with the skeleton's train().
+# Usage: run_seeds(config) trains seeds 0, 1, 2 and prints mean ± std, e.g. with
+#     {"experiment": "part2/q2_2_mlp_search", "run_name": "d2_w512", "model": {"name": "mlp", "depth": 2}}
+# Keys left out of a config take their value from DEFAULT_CONFIG.
 
 import torch
 import torch.nn.functional as F
@@ -25,8 +16,8 @@ from train import count_parameters, get_device, train
 DEFAULT_SEEDS = (0, 1, 2)
 
 DEFAULT_CONFIG = {
-    "experiment": None,       # required
-    "run_name": None,         # required
+    "experiment": None,       # required: folder in results/ and checkpoints/
+    "run_name": None,         # required: one name per configuration
     "model": None,            # required: a spec for build_model
     "optimizer": "sgd",       # "sgd", "adam" or "adamw"
     "lr": 0.01,
@@ -45,21 +36,28 @@ DEFAULT_CONFIG = {
 }
 
 
+# Fill in the missing keys of a config from DEFAULT_CONFIG (stops on an unknown or missing key).
 def full_config(config):
-    """Fill in the missing keys from DEFAULT_CONFIG. Stops on a misspelled or missing key."""
-    unknown = set(config) - set(DEFAULT_CONFIG)
+    unknown = []
+    for key in config:
+        if key not in DEFAULT_CONFIG:
+            unknown.append(key)
     if unknown:
         raise KeyError(f"unknown config keys: {sorted(unknown)}")
-    config = {**DEFAULT_CONFIG, **config}
-    for key in ("experiment", "run_name", "model"):
-        if config[key] is None:
+
+    full = dict(DEFAULT_CONFIG)
+    for key in config:
+        full[key] = config[key]
+
+    for key in ["experiment", "run_name", "model"]:
+        if full[key] is None:
             raise KeyError(f"the config needs {key!r}")
-    return config
+    return full
 
 
+# The predicted class of every image in a loader, as a tensor on the CPU.
 @torch.no_grad()
 def predict(model, loader):
-    """The predicted class of every image in `loader`, as a tensor on the CPU."""
     model.eval()
     device = next(model.parameters()).device
     predictions = []
@@ -69,14 +67,17 @@ def predict(model, loader):
     return torch.cat(predictions)
 
 
+# Train one model with one seed, test the epoch with the best val accuracy, and save everything.
 def run_experiment(config, seed, verbose=True):
-    """Train one model with one seed, test the epoch with the best val accuracy, save it all.
-    Returns the result dict that is also saved as JSON."""
     config = full_config(config)
     data, mean, std = get_data()
-    if config["permute"] is not None:        # Q2.4: same pixel order for every image and split
+
+    # Q2.4: the same pixel order for every image of every split
+    if config["permute"] is not None:
+        # imported here because inductive_biases imports this file
         from part2.inductive_biases import permute_data, pixel_permutation
         data = permute_data(data, pixel_permutation(config["permute"]))
+
     make_deterministic(seed)
 
     if config["normalize"]:
@@ -87,16 +88,19 @@ def run_experiment(config, seed, verbose=True):
 
     model = build_model(config["model"]).to(get_device())
     optimizer = make_optimizer(config, model.parameters())
+    scheduler = make_scheduler(config, optimizer)
 
+    # cross-entropy of one mini-batch, for train()
     def loss_fn(model, batch):
         images, labels = batch
         return F.cross_entropy(model(images), labels)
 
+    # validation accuracy, for train() to pick the best epoch
     def val_score_fn(model):
         return accuracy(predict(model, val_loader), data["validation"]["labels"])
 
     history = train(model, optimizer, loss_fn, train_loader, val_score_fn,
-                    epochs=config["epochs"], scheduler=make_scheduler(config, optimizer),
+                    epochs=config["epochs"], scheduler=scheduler,
                     patience=config["patience"], grad_clip=config["grad_clip"], verbose=verbose)
 
     # train() has put back the weights of the best validation epoch: test those
@@ -131,21 +135,28 @@ def run_experiment(config, seed, verbose=True):
     return result
 
 
+# Run the experiment once per seed, then print the mean ± std of the val and test accuracy.
 def run_seeds(config, seeds=DEFAULT_SEEDS, verbose=True):
-    """run_experiment once per seed, then print the mean ± std of the val and test accuracy."""
     results = []
     for seed in seeds:
         print(f"=== {config['experiment']} / {config['run_name']} / seed {seed} ===")
         results.append(run_experiment(config, seed, verbose))
-    val_mean, val_std = mean_std([100 * r["metrics"]["best_val_acc"] for r in results])
-    test_mean, test_std = mean_std([100 * r["metrics"]["test_acc"] for r in results])
+
+    val_accs = []
+    test_accs = []
+    for result in results:
+        val_accs.append(100 * result["metrics"]["best_val_acc"])
+        test_accs.append(100 * result["metrics"]["test_acc"])
+    val_mean, val_std = mean_std(val_accs)
+    test_mean, test_std = mean_std(test_accs)
+
     print(f"{config['run_name']}, seeds {list(seeds)}: val {val_mean:.2f} ± {val_std:.2f}%, "
           f"test {test_mean:.2f} ± {test_std:.2f}%")
     return results
 
 
+# Rebuild the model of a saved result and load its trained weights.
 def load_trained_model(result):
-    """Rebuild the model of a saved result and load its checkpoint (for Q2.4: weights, shifts)."""
     model = build_model(result["config"]["model"])
     checkpoint = checkpoint_path(result["experiment"], result["run_name"], result["seed"])
     model.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True))

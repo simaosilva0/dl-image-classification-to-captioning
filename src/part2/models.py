@@ -1,103 +1,102 @@
-"""Part 2 models. Each model is built from a plain dict (a "model spec"), so that a results JSON
-is enough to rebuild it:
-
-    build_model({"name": "mlp", "depth": 2, "width": 512, "activation": "relu", "dropout": 0.2})
-
-To add a model (e.g. the CNN in Q2.5), write its class and add it to MODELS.
-"""
+# Part 2 models: the MLP (depth 0 is the linear classifier) and the CNN.
+# Each model is built from a plain dict (a "model spec"), so a results JSON is enough to rebuild it:
+#     build_model({"name": "mlp", "depth": 2, "width": 512, "activation": "relu", "dropout": 0.2})
 
 from torch import nn
 
+# activation functions a spec can ask for, by name
 ACTIVATIONS = {"relu": nn.ReLU, "tanh": nn.Tanh, "sigmoid": nn.Sigmoid, "gelu": nn.GELU}
 
+# pooling layers a CNN spec can ask for, by name
+POOLINGS = {"max": nn.MaxPool2d, "avg": nn.AvgPool2d}
 
+
+# Multi-layer perceptron on flattened images: (B, 3, 64, 64) -> logits (B, num_classes).
 class MLP(nn.Module):
-    """Multi-layer perceptron on flattened images.
 
-    Args:
-        depth: number of hidden layers; 0 gives a linear classifier (multinomial logistic
-            regression: logits = W x + b)
-        width: number of units in every hidden layer (ignored when depth = 0)
-        activation: a key of ACTIVATIONS
-        dropout: dropout probability after every hidden activation (0 = no dropout)
-        in_features: input size, 3 * 64 * 64 for COCO-Dominant10-64
-        num_classes: number of outputs (logits)
-
-    Input: (B, 3, 64, 64) or (B, in_features). Output: logits (B, num_classes).
-    """
-
+    # depth hidden layers of `width` units; depth 0 gives a linear classifier (W x + b).
     def __init__(self, depth=0, width=256, activation="relu", dropout=0.0,
                  in_features=3 * 64 * 64, num_classes=10):
         super().__init__()
-        layers = [nn.Flatten()]                  # (B, 3, 64, 64) -> (B, 12288)
+
+        # (B, 3, 64, 64) -> (B, 12288)
+        layers = [nn.Flatten()]
+
+        # hidden layers: linear -> activation -> dropout (if any)
         features = in_features
-        for _ in range(depth):
+        for i in range(depth):
             layers.append(nn.Linear(features, width))
             layers.append(ACTIVATIONS[activation]())
             if dropout > 0:
                 layers.append(nn.Dropout(dropout))
             features = width
-        layers.append(nn.Linear(features, num_classes))   # output layer, no activation
+
+        # output layer, no activation
+        layers.append(nn.Linear(features, num_classes))
         self.layers = nn.Sequential(*layers)
 
+    # Logits of a batch of images.
     def forward(self, x):
         return self.layers(x)
 
 
+# Small convolutional network (Q2.5): conv blocks, global average pooling, then a linear layer.
+# e.g. channels (32, 64, 128, 256):
+#   (B, 3, 64, 64) -> (B, 32, 32, 32) -> (B, 64, 16, 16) -> (B, 128, 8, 8) -> (B, 256, 8, 8)
+#   -> global average pooling -> (B, 256) -> linear -> (B, 10)
 class CNN(nn.Module):
-    """Small convolutional network (Q2.5).
 
-    Each block is conv k x k (padding (k-1)/2, keeps the size) -> activation -> pooling 2x2
-    (halves the size), except the last block, which has no pooling. Then global average pooling
-    (one number per channel: the average over all positions) and a linear output layer.
-
-        e.g. channels (32, 64, 128, 256):
-        (B, 3, 64, 64) -> block 1 -> (B, 32, 32, 32) -> block 2 -> (B, 64, 16, 16)
-                       -> block 3 -> (B, 128, 8, 8)  -> block 4 -> (B, 256, 8, 8)
-                       -> global average pooling -> (B, 256) -> linear -> (B, 10)
-
-    Args:
-        channels: output channels of each conv block (its length is the number of blocks)
-        activation: a key of ACTIVATIONS used after every convolution, or a list with one key
-            per block (e.g. ["tanh", "relu", "relu", "relu"])
-        kernel_size: odd size of the square convolution kernels (3 or 5)
-        pool: "max" or "avg", the 2x2 pooling after each block but the last
-        dropout: dropout probability before the output layer (0 = no dropout)
-        padding_mode: "zeros" (default) or "circular": the border is filled with the pixels of the
-            opposite side, so each convolution is exactly the circulant matrix of Q1.1
-        num_classes: number of outputs (logits)
-    """
-
+    # One block per entry of `channels`: conv k x k -> activation -> 2x2 pooling (not after the last).
+    # `activation` is one name for all blocks or a list with one name per block.
+    # padding_mode "circular" fills the border with the opposite side (the circulant matrix of Q1.1).
     def __init__(self, channels=(16, 32, 64, 128), activation="relu", kernel_size=3, pool="max",
                  dropout=0.0, padding_mode="zeros", num_classes=10):
         super().__init__()
-        activations = [activation] * len(channels) if isinstance(activation, str) else activation
-        pooling = {"max": nn.MaxPool2d, "avg": nn.AvgPool2d}[pool]
+
+        # one activation name per block
+        if isinstance(activation, str):
+            activations = [activation] * len(channels)
+        else:
+            activations = activation
+
+        # padding that keeps the image size (kernel_size is odd)
+        padding = (kernel_size - 1) // 2
+
         layers = []
-        in_channels = 3                                       # RGB
-        for i, out_channels in enumerate(channels):
+        in_channels = 3
+        for i in range(len(channels)):
+            out_channels = channels[i]
             layers.append(nn.Conv2d(in_channels, out_channels, kernel_size,
-                                    padding=(kernel_size - 1) // 2, padding_mode=padding_mode))
+                                    padding=padding, padding_mode=padding_mode))
             layers.append(ACTIVATIONS[activations[i]]())
-            if i < len(channels) - 1:                         # no pooling after the last block
-                layers.append(pooling(2))
+            # pooling halves the size, except after the last block
+            if i < len(channels) - 1:
+                layers.append(POOLINGS[pool](2))
             in_channels = out_channels
-        layers.append(nn.AdaptiveAvgPool2d(1))                # global average pooling: (B, C, 1, 1)
-        layers.append(nn.Flatten())                           # (B, C)
+
+        # global average pooling: one number per channel, (B, C, H, W) -> (B, C)
+        layers.append(nn.AdaptiveAvgPool2d(1))
+        layers.append(nn.Flatten())
         if dropout > 0:
             layers.append(nn.Dropout(dropout))
-        layers.append(nn.Linear(in_channels, num_classes))   # output layer, no activation
+
+        # output layer, no activation
+        layers.append(nn.Linear(in_channels, num_classes))
         self.layers = nn.Sequential(*layers)
 
+    # Logits of a batch of images.
     def forward(self, x):
         return self.layers(x)
 
 
+# model classes a spec can ask for, by name
 MODELS = {"mlp": MLP, "cnn": CNN}
 
 
+# Build a model from a spec: "name" picks the class, the other keys are its arguments.
 def build_model(spec):
-    """Build a model from a spec dict: "name" picks the class, the other keys are its arguments."""
-    kwargs = dict(spec)          # copy, so that we don't modify the caller's dict
-    name = kwargs.pop("name")
-    return MODELS[name](**kwargs)
+    # copy the spec so the caller's dict is not changed
+    arguments = dict(spec)
+    name = arguments.pop("name")
+    model_class = MODELS[name]
+    return model_class(**arguments)

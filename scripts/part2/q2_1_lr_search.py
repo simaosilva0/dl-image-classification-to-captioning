@@ -1,15 +1,13 @@
-"""Q2.1: choose the learning rate of the linear classifier (plain mini-batch SGD) on validation.
-
-Trains the linear model with each learning rate in LEARNING_RATES, 3 seeds each, prints the
-mean ± std table and the learning rate with the best mean validation accuracy.
-
-    python scripts/part2/q2_1_lr_search.py
-"""
+# Q2.1: choose the learning rate of the linear classifier (plain mini-batch SGD) on validation.
+# Trains the linear model with each learning rate (3 seeds each), prints the mean ± std table
+# and the learning rate with the best mean validation accuracy.
+#     python scripts/part2/q2_1_lr_search.py
 
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))   # so we can import from src/
+# so we can import from src/
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from part2.classify import run_seeds
 from results import best_run_name, summary_table

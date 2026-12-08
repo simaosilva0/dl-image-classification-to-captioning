@@ -1,14 +1,13 @@
-"""Example experiment: a linear classifier (MLP with depth 0) trained with plain SGD, 3 seeds.
-The hyperparameters are NOT tuned. Copy this file to start a new experiment.
-
-    python scripts/part2/example_linear.py            # full run: up to 30 epochs, seeds 0, 1, 2
-    python scripts/part2/example_linear.py --quick    # 2 epochs, seed 0 only: checks the setup
-"""
+# Example experiment: a linear classifier (MLP with depth 0) trained with plain SGD, 3 seeds.
+# The hyperparameters are NOT tuned. Copy this file to start a new experiment.
+#     python scripts/part2/example_linear.py            (full run: up to 30 epochs, seeds 0, 1, 2)
+#     python scripts/part2/example_linear.py --quick    (2 epochs, seed 0 only: checks the setup)
 
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))   # so we can import from src/
+# so we can import from src/
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from part2.classify import run_seeds
 from results import summary_table
@@ -26,6 +25,8 @@ config = {
     "batch_size": 64,
 }
 seeds = (0, 1, 2)
+
+# a short run that only checks that everything works
 if quick:
     config["experiment"] = "part2/example_linear_quick"
     config["epochs"] = 2

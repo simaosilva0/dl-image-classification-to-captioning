@@ -1,24 +1,41 @@
-"""Q2.2: pick the training protocol on one fixed MLP (seed 0), by validation accuracy."""
+# Q2.2: pick the training protocol (optimizer, learning rate, schedule) on one fixed MLP,
+# by validation accuracy.
+#     python scripts/part2/q2_2_protocol.py
+
 import sys
 from pathlib import Path
+
+# so we can import from src/
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from part2.classify import run_experiment
-from results import summary_table
 from part2.classify import run_seeds
+from results import summary_table
 
 EXPERIMENT = "part2/q2_2_protocol"
 MODEL = {"name": "mlp", "depth": 2, "width": 512, "activation": "relu", "dropout": 0.2}
-BASE = {"experiment": EXPERIMENT, "model": MODEL, "weight_decay": 0.0,
-        "epochs": 50, "patience": 10, "batch_size": 64, "normalize": True}
 
+# the protocols we compare: run name -> (optimizer, learning rate, schedule)
 CANDIDATES = {
-    "adam_lr1e-3_cos":  {"optimizer": "adam",  "lr": 1e-3, "schedule": "cosine"},
-    "adam_lr3e-4_cos":  {"optimizer": "adam",  "lr": 3e-4, "schedule": "cosine"},
-    "adam_lr1e-3_none": {"optimizer": "adam",  "lr": 1e-3, "schedule": "none"},
+    "adam_lr1e-3_cos":  ("adam", 1e-3, "cosine"),
+    "adam_lr3e-4_cos":  ("adam", 3e-4, "cosine"),
+    "adam_lr1e-3_none": ("adam", 1e-3, "none"),
 }
 
-for name, overrides in CANDIDATES.items():
-    run_seeds({**BASE, **overrides, "run_name": name}, verbose=False)
+for name in CANDIDATES:
+    optimizer, lr, schedule = CANDIDATES[name]
+    config = {
+        "experiment": EXPERIMENT,
+        "run_name": name,
+        "model": MODEL,
+        "optimizer": optimizer,
+        "lr": lr,
+        "schedule": schedule,
+        "weight_decay": 0.0,
+        "epochs": 50,
+        "patience": 10,
+        "batch_size": 64,
+        "normalize": True,
+    }
+    run_seeds(config, verbose=False)
 
 print(summary_table(EXPERIMENT))

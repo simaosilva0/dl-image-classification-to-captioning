@@ -1,11 +1,6 @@
-"""Where runs are saved, and how to turn them into a mean ± std table. Shared by Parts 2 and 3.
-
-Each run (one config, one seed) saves:
-    results/<experiment>/<run_name>__seed<seed>.json       committed to git
-    checkpoints/<experiment>/<run_name>__seed<seed>.pt     the trained weights, NOT committed
-
-<experiment> starts with the part, e.g. "part2/q2_1_lr_search".
-"""
+# Saving and loading the results of each run, and summarizing them in tables.
+# Each run (one config, one seed) saves results/<experiment>/<run_name>__seed<seed>.json,
+# and its weights go to checkpoints/<experiment>/<run_name>__seed<seed>.pt (not in git).
 
 import json
 import math
@@ -13,21 +8,26 @@ from pathlib import Path
 
 import torch
 
+# folders, relative to the root of the repository
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RESULTS_DIR = REPO_ROOT / "results"
 CHECKPOINTS_DIR = REPO_ROOT / "checkpoints"
 
 
+# Path of the JSON file of one run.
 def result_path(experiment, run_name, seed):
-    return RESULTS_DIR / experiment / f"{run_name}__seed{seed}.json"
+    file_name = run_name + "__seed" + str(seed) + ".json"
+    return RESULTS_DIR / experiment / file_name
 
 
+# Path of the saved weights of one run.
 def checkpoint_path(experiment, run_name, seed):
-    return CHECKPOINTS_DIR / experiment / f"{run_name}__seed{seed}.pt"
+    file_name = run_name + "__seed" + str(seed) + ".pt"
+    return CHECKPOINTS_DIR / experiment / file_name
 
 
+# Save the result of a run as JSON and return the path of the file.
 def save_result(result):
-    """Write one run's result dict as JSON and return the file's path."""
     path = result_path(result["experiment"], result["run_name"], result["seed"])
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w") as f:
@@ -35,54 +35,85 @@ def save_result(result):
     return path
 
 
+# Used to sort the results by run name, then by seed.
+def run_name_and_seed(result):
+    return (result["run_name"], result["seed"])
+
+
+# Load every result of an experiment, sorted by run name and seed.
 def load_results(experiment):
-    """All result dicts of an experiment, sorted by run name, then seed."""
     results = []
     for path in (RESULTS_DIR / experiment).glob("*.json"):
         with open(path) as f:
             results.append(json.load(f))
-    results.sort(key=lambda r: (r["run_name"], r["seed"]))
+    results.sort(key=run_name_and_seed)
     return results
 
 
+# Mean and sample standard deviation of a list of numbers (the std is nan for a single value).
 def mean_std(values):
-    """Mean and sample standard deviation (divides by n - 1) of a list of numbers.
-    With a single value the std is undefined, so it is nan."""
     x = torch.tensor(values, dtype=torch.float64)
+    mean = x.mean().item()
     if len(values) < 2:
-        return x.mean().item(), math.nan
-    return x.mean().item(), x.std().item()
+        return mean, math.nan
+    std = x.std().item()
+    return mean, std
 
 
+# Group the results in a dict {run_name: list with the result of each seed}.
 def group_by_run_name(results):
-    """{run_name: [the results of each seed]}."""
     groups = {}
-    for r in results:
-        groups.setdefault(r["run_name"], []).append(r)
+    for result in results:
+        name = result["run_name"]
+        if name not in groups:
+            groups[name] = []
+        groups[name].append(result)
     return groups
 
 
+# Markdown table with the val and test accuracy (mean ± std over the seeds) of each run.
 def summary_table(experiment):
-    """Markdown table, one row per run name: val and test accuracy (%) as mean ± std over the
-    seeds, plus which seeds, the best epoch of each seed, and the number of parameters."""
-    lines = ["| run | seeds | val acc (%) | test acc (%) | best epochs | params |",
-             "|---|---|---|---|---|---|"]
-    for run_name, runs in group_by_run_name(load_results(experiment)).items():
-        val_mean, val_std = mean_std([100 * r["metrics"]["best_val_acc"] for r in runs])
-        test_mean, test_std = mean_std([100 * r["metrics"]["test_acc"] for r in runs])
-        seeds = ",".join(str(r["seed"]) for r in runs)
-        best_epochs = ",".join(str(r["metrics"]["best_epoch"]) for r in runs)
-        lines.append(f"| {run_name} | {seeds} | {val_mean:.2f} ± {val_std:.2f} | "
-                     f"{test_mean:.2f} ± {test_std:.2f} | {best_epochs} | {runs[0]['num_params']:,} |")
+    lines = []
+    lines.append("| run | seeds | val acc (%) | test acc (%) | best epochs | params |")
+    lines.append("|---|---|---|---|---|---|")
+
+    groups = group_by_run_name(load_results(experiment))
+    for run_name, runs in groups.items():
+        # collect the numbers of each seed
+        val_accs = []
+        test_accs = []
+        seeds = []
+        best_epochs = []
+        for run in runs:
+            val_accs.append(100 * run["metrics"]["best_val_acc"])
+            test_accs.append(100 * run["metrics"]["test_acc"])
+            seeds.append(str(run["seed"]))
+            best_epochs.append(str(run["metrics"]["best_epoch"]))
+
+        val_mean, val_std = mean_std(val_accs)
+        test_mean, test_std = mean_std(test_accs)
+        num_params = runs[0]["num_params"]
+
+        line = f"| {run_name} | {','.join(seeds)} "
+        line += f"| {val_mean:.2f} ± {val_std:.2f} | {test_mean:.2f} ± {test_std:.2f} "
+        line += f"| {','.join(best_epochs)} | {num_params:,} |"
+        lines.append(line)
+
     return "\n".join(lines)
 
 
+# Name of the run with the best mean validation accuracy (the test set is never used to choose).
 def best_run_name(experiment):
-    """The run name with the highest MEAN validation accuracy over its seeds. Test accuracy is
-    never used to choose."""
-    best_name, best_val = None, -1.0
-    for run_name, runs in group_by_run_name(load_results(experiment)).items():
-        val_mean, _ = mean_std([r["metrics"]["best_val_acc"] for r in runs])
+    best_name = None
+    best_val = -1.0
+    groups = group_by_run_name(load_results(experiment))
+    for run_name, runs in groups.items():
+        val_accs = []
+        for run in runs:
+            val_accs.append(run["metrics"]["best_val_acc"])
+        val_mean, _ = mean_std(val_accs)
+
         if val_mean > best_val:
-            best_name, best_val = run_name, val_mean
+            best_name = run_name
+            best_val = val_mean
     return best_name

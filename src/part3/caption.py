@@ -29,8 +29,12 @@ DEFAULT_CONFIG = {
     "pretrained": None,       # e.g. "part2/q2_5_cnn_search/cnn_32-64-128-256": the encoder starts
                               # from that classifier's checkpoint with the same seed (Q3.3)
     "freeze_encoder": False,  # Q3.3: keep the encoder fixed
+    "init_hidden": "linear",  # h_0 = W LayerNorm(f) + b (chosen on validation), or "none": LayerNorm(f) alone
+    "init_activation": "none",  # the function around h_0: "none", "tanh" or "relu"
+    "image_every_step": False,  # the image also enters every GRU step, next to the word embedding
+    "rnn": "gru",             # the decoder: "gru" or "lstm"
     "embed_dim": 256,
-    "hidden_dim": 512,
+    "hidden_dim": 256,
     "dropout": 0.3,
     # the training protocol of Part 2 (Q2.2), plus gradient clipping for the RNN
     "optimizer": "adam",
@@ -104,7 +108,9 @@ def build_captioner(config, vocab_size, seed=None):
         path = checkpoint_path(experiment, run_name, seed)
         encoder.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
     return Captioner(encoder, vocab_size, config["embed_dim"], config["hidden_dim"],
-                     config["dropout"], config["freeze_encoder"])
+                     config["dropout"], config["freeze_encoder"],
+                     config.get("init_hidden", "linear"), config.get("init_activation", "tanh"),
+                     config.get("image_every_step", False), config.get("rnn", "gru"))
 
 
 # Token-level cross-entropy with teacher forcing (the <pad> targets are ignored).
@@ -137,11 +143,12 @@ def mean_token_loss(model, loader, pad_id):
 @torch.no_grad()
 def greedy_decode(model, images, vocab, max_length=MAX_LENGTH):
     h = model.start(images)
+    image = model.step_image(images)       # None unless the image enters every step
     tokens = torch.full((len(images),), vocab.bos_id, device=images.device)
     finished = torch.zeros(len(images), dtype=torch.bool, device=images.device)
     generated = []
     for step in range(max_length):
-        scores, h = model.step(tokens, h)
+        scores, h = model.step(tokens, h, image)
         tokens = scores.argmax(dim=1)
         generated.append(tokens)
         # stop when every caption has produced <eos>

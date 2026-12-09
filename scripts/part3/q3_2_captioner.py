@@ -1,13 +1,11 @@
-# Q3.2: the CNN + GRU captioner.
-#   1. How the encoder (the Q2.5 CNN 32-64-128-256) starts: from random weights, or from our Q2.5
-#      classifier (same seed), frozen or trained further with the decoder. Seeds 0, 1 and 2 of each,
-#      compared on validation (mean ± std). RUN: the encoders whose mean val BLEU-4 is within one std
-#      of the best are tied, and among them we take the one with the fewest trained parameters (the
-#      simplest). These runs are also the frozen vs jointly trained comparison of Q3.3(a)(ii).
-#   2. RUN over 3 seeds: val/test BLEU-4 and perplexity, the loss and perplexity curves
-#      (figures/part3/q3_2_curves.pdf), and the greedy captions of seed 0 for the first test image of
-#      each class (figures/part3/q3_2_examples.pdf): fixed in advance, not hand-picked.
-# Run scripts/part2/q2_5_cnn_search.py first (the pretrained encoders load its checkpoints). Then:
+# Q3.2: the final CNN + GRU captioner, chosen on validation by the exploration scripts
+# (scripts/part3/q3_2_explore_*.py): the frozen Q2.5 CNN, LayerNorm, h_0 = W LayerNorm(f) + b
+# (256 -> 256), the image only in h_0, GRU with memory 256, embedding 256, dropout 0.3 (the defaults of
+# part3/caption.py). Seeds 0, 1, 2: val/test BLEU-4 and perplexity, the loss and perplexity curves
+# (figures/part3/q3_2_curves.pdf), the greedy captions of seed 0 for the first test image of each
+# class (figures/part3/q3_2_examples.pdf: fixed in advance, not hand-picked), and statistics of the
+# test captions for the typical errors.
+# Run scripts/part2/q2_5_cnn_search.py first (the encoder loads its checkpoints). Then:
 #     python scripts/part3/q3_2_captioner.py
 
 import math
@@ -25,14 +23,14 @@ from load_data import CLASSES
 from part3.caption import DEFAULT_SEEDS, run_experiment
 from results import REPO_ROOT, load_results, mean_std
 
-EXPERIMENT = "part3/q3_2_captioner"
+# the final model is the step-1 winner of the exploration (the later steps kept it unchanged)
+EXPERIMENT = "part3/q3_2_explore_h0"
 PRETRAINED = "part2/q2_5_cnn_search/cnn_32-64-128-256"      # our Q2.5 classifier
 
 # run name -> what it changes in the default config
 ENCODERS = {
-    "cnn_scratch": {},                                                       # random start
-    "cnn_pretrained_frozen": {"pretrained": PRETRAINED, "freeze_encoder": True},
-    "cnn_pretrained_finetuned": {"pretrained": PRETRAINED},                  # trained further
+    "linear_256_none": {"pretrained": PRETRAINED, "freeze_encoder": True,
+                        "init_hidden": "linear", "init_activation": "none", "hidden_dim": 256},
 }
 
 
@@ -66,58 +64,11 @@ def mean_std_text(values):
     return f"{mean:.2f} ± {std:.2f}"
 
 
-# 1. how the encoder starts: seeds 0, 1, 2 of each, on validation only
-for run_name in ENCODERS:
-    train_missing(run_name, DEFAULT_SEEDS)
+# the model was chosen on validation by the exploration scripts (q3_2_explore_*.py): only it is
+# evaluated on the test set (train_missing only trains seeds that have no result yet)
+RUN = "linear_256_none"
 
-print("| encoder | val BLEU-4 | val perplexity | distinct val captions | best epochs "
-      "| trained params | total params |")
-print("|---|---|---|---|---|---|---|")
-val_bleu = {}
-for run_name in ENCODERS:
-    runs = runs_of(run_name)
-    val_bleus = []
-    val_perplexities = []
-    distinct_captions = []
-    best_epochs = []
-    for run in runs:
-        val_bleus.append(run["metrics"]["best_val_bleu"])
-        val_perplexities.append(run["metrics"]["val_perplexity"])
-        distinct_captions.append(len(set(run["val_captions"])))
-        best_epochs.append(str(run["metrics"]["best_epoch"]))
-    # (mean, std) of the val BLEU-4, to choose RUN below
-    val_bleu[run_name] = mean_std(val_bleus)
-
-    line = f"| {run_name} | {mean_std_text(val_bleus)} | {mean_std_text(val_perplexities)} "
-    line += f"| {mean_std_text(distinct_captions)} | {','.join(best_epochs)} "
-    line += f"| {runs[0]['num_params']:,} | {runs[0]['num_params_total']:,} |"
-    print(line)
-
-# the encoder with the best mean val BLEU-4
-best = None
-for run_name in ENCODERS:
-    if best is None or val_bleu[run_name][0] > val_bleu[best][0]:
-        best = run_name
-
-# the encoders within one std of it are tied
-best_mean, best_std = val_bleu[best]
-tied = []
-for run_name in ENCODERS:
-    if val_bleu[run_name][0] >= best_mean - best_std:
-        tied.append(run_name)
-
-# among the tied ones, the one with the fewest trained parameters
-RUN = None
-fewest = None
-for run_name in tied:
-    num_params = runs_of(run_name)[0]["num_params"]
-    if fewest is None or num_params < fewest:
-        RUN = run_name
-        fewest = num_params
-print(f"best mean val BLEU-4: {best}; within one std of it: {tied}; "
-      f"chosen (fewest trained parameters): {RUN}")
-
-# 2. the chosen one over 3 seeds
+# the chosen model over 3 seeds
 train_missing(RUN, DEFAULT_SEEDS)
 runs = runs_of(RUN)
 seeds = []
@@ -221,3 +172,23 @@ path = REPO_ROOT / "figures" / "part3" / "q3_2_examples.pdf"
 fig.savefig(path)
 plt.close(fig)
 print(f"saved {path.relative_to(REPO_ROOT)}")
+
+# statistics of the test captions of seed 0, for the typical errors
+from collections import Counter
+from part3.vocab import tokenize
+hyps = [caption.split() for caption in seed0["test_captions"]]
+refs = [[tokenize(c) for c in captions] for captions in data["test"]["captions"]]
+print(f"\ntest captions (seed 0): {len(set(seed0['test_captions']))} distinct out of {len(hyps)}; "
+      f"mean length {sum(len(h) for h in hyps) / len(hyps):.2f} tokens "
+      f"(references {sum(len(r) for rs in refs for r in rs) / (5 * len(refs)):.2f}); "
+      f"{sum(h.count('<unk>') for h in hyps)} <unk>")
+print("most repeated:", Counter(seed0["test_captions"]).most_common(3))
+# words in many more generated captions than in the references of the same images
+in_generated = Counter(w for h in hyps for w in set(h))
+in_references = Counter(w for rs in refs for w in set(t for r in rs for t in r))
+over = []
+for w in in_generated:
+    if in_generated[w] >= 15 and in_generated[w] >= 2 * in_references[w] and w != "<unk>":
+        over.append((in_generated[w], in_references[w], w))
+over.sort(reverse=True)
+print("over-generated (captions with the word, images whose references have it, word):", over[:6])

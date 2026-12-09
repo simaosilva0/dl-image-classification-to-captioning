@@ -11,6 +11,7 @@
 import math
 import sys
 import textwrap
+from collections import Counter
 from pathlib import Path
 
 # so we can import from src/
@@ -21,6 +22,7 @@ import matplotlib.pyplot as plt
 from experiment import get_data
 from load_data import CLASSES
 from part3.caption import DEFAULT_SEEDS, run_experiment
+from part3.vocab import tokenize
 from results import REPO_ROOT, load_results, mean_std
 
 # the final model is the step-1 winner of the exploration (the later steps kept it unchanged)
@@ -174,8 +176,6 @@ plt.close(fig)
 print(f"saved {path.relative_to(REPO_ROOT)}")
 
 # statistics of the test captions of seed 0, for the typical errors
-from collections import Counter
-from part3.vocab import tokenize
 hyps = [caption.split() for caption in seed0["test_captions"]]
 refs = [[tokenize(c) for c in captions] for captions in data["test"]["captions"]]
 print(f"\ntest captions (seed 0): {len(set(seed0['test_captions']))} distinct out of {len(hyps)}; "

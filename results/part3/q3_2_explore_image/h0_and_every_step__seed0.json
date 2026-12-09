@@ -20,6 +20,7 @@
     "init_hidden": "linear",
     "init_activation": "none",
     "image_every_step": true,
+    "rnn": "gru",
     "embed_dim": 256,
     "hidden_dim": 256,
     "dropout": 0.3,

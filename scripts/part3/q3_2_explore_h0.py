@@ -1,8 +1,7 @@
-# Q3.2 exploration: how h_0 is computed from the image features f (baseline: tanh(W LayerNorm(f) + b),
-# W 256 -> 512). Everything else is the baseline (frozen Q2.5 CNN). Seed 0, validation only.
-#   phase 1, no function around h_0:  LayerNorm(f) (GRU memory 256), W LayerNorm(f) + b with W 256 -> 256,
-#                                     and with W 256 -> 512
-#   phase 2, on the best of phase 1:  tanh and relu around h_0
+# Q3.2 exploration, step 1: how h_0 is computed from the image features f. Baseline: h_0 = LayerNorm(f)
+# (GRU memory 256 = the feature size), the image only in h_0, embedding 256, dropout 0.3. Variants:
+# h_0 = W LayerNorm(f) + b with W 256 -> 256 and 256 -> 512, and tanh or ReLU around W LayerNorm(f) + b
+# (256 -> 256). Frozen Q2.5 CNN, seeds 0, 1, 2, validation only.
 #     python scripts/part3/q3_2_explore_h0.py
 
 import sys
@@ -11,77 +10,58 @@ from pathlib import Path
 # so we can import from src/
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from part3.caption import run_experiment
+from part3.caption import DEFAULT_SEEDS, run_experiment
 from results import load_results, mean_std
 
 EXPERIMENT = "part3/q3_2_explore_h0"
-BASELINE = {"pretrained": "part2/q2_5_cnn_search/cnn_32-64-128-256", "freeze_encoder": True}
-SEED = 0
+FROZEN = {"pretrained": "part2/q2_5_cnn_search/cnn_32-64-128-256", "freeze_encoder": True}
 
-# run name -> what it changes in the baseline config
-PHASE1 = {
-    "ln_256_none": {"init_hidden": "none", "init_activation": "none", "hidden_dim": 256},
-    "linear_256_none": {"init_hidden": "linear", "init_activation": "none", "hidden_dim": 256},
-    "linear_512_none": {"init_hidden": "linear", "init_activation": "none", "hidden_dim": 512},
+# run name -> (row name, what it changes in the default config); the baseline comes first
+VARIANTS = {
+    "ln_256_none": ("LayerNorm(f) (baseline)",
+                    {"init_hidden": "none", "init_activation": "none", "hidden_dim": 256}),
+    "linear_256_none": ("W LayerNorm(f) + b, 256 -> 256",
+                        {"init_hidden": "linear", "init_activation": "none", "hidden_dim": 256}),
+    "linear_512_none": ("W LayerNorm(f) + b, 256 -> 512",
+                        {"init_hidden": "linear", "init_activation": "none", "hidden_dim": 512}),
+    "linear_256_tanh": ("tanh(W LayerNorm(f) + b), 256 -> 256",
+                        {"init_hidden": "linear", "init_activation": "tanh", "hidden_dim": 256}),
+    "linear_256_relu": ("ReLU(W LayerNorm(f) + b), 256 -> 256",
+                        {"init_hidden": "linear", "init_activation": "relu", "hidden_dim": 256}),
 }
 
 
-# The result of a run name and seed, training it first if it has no result yet.
-def result_of(run_name, changes, seed=SEED):
-    for result in load_results(EXPERIMENT):
-        if result["run_name"] == run_name and result["seed"] == seed:
-            return result
-    config = {"experiment": EXPERIMENT, "run_name": run_name}
-    for key in BASELINE:
-        config[key] = BASELINE[key]
-    for key in changes:
-        config[key] = changes[key]
-    return run_experiment(config, seed)
+# The results of a run name of an experiment, one per seed.
+def runs_of(experiment, run_name):
+    runs = []
+    for result in load_results(experiment):
+        if result["run_name"] == run_name:
+            runs.append(result)
+    return runs
 
 
-def print_row(run_name, result):
-    m = result["metrics"]
-    print(f"| {run_name} | {m['best_val_bleu']:.2f} | {m['val_perplexity']:.2f} | {m['best_epoch']} "
-          f"| {result['num_params']:,} |")
+# train the seeds of each variant that have no results yet
+for run_name in VARIANTS:
+    for seed in DEFAULT_SEEDS:
+        done = False
+        for result in runs_of(EXPERIMENT, run_name):
+            if result["seed"] == seed:
+                done = True
+        if not done:
+            config = {"experiment": EXPERIMENT, "run_name": run_name}
+            for key in FROZEN:
+                config[key] = FROZEN[key]
+            changes = VARIANTS[run_name][1]
+            for key in changes:
+                config[key] = changes[key]
+            run_experiment(config, seed)
 
-
-header = "| h_0 | val BLEU-4 | val perplexity | best epoch | trained params |\n|---|---|---|---|---|"
-
-# phase 1
-results = {}
-for run_name in PHASE1:
-    results[run_name] = result_of(run_name, PHASE1[run_name])
-print("\nphase 1 (no function around h_0), seed 0\n" + header)
-for run_name in PHASE1:
-    print_row(run_name, results[run_name])
-best = None
-for run_name in PHASE1:
-    if best is None or results[run_name]["metrics"]["best_val_bleu"] > results[best]["metrics"]["best_val_bleu"]:
-        best = run_name
-print(f"best of phase 1: {best}")
-
-# phase 2: the best one with tanh and relu around h_0
-phase2 = {}
-for activation in ["tanh", "relu"]:
-    changes = dict(PHASE1[best])
-    changes["init_activation"] = activation
-    run_name = best.replace("_none", "_" + activation)
-    phase2[run_name] = result_of(run_name, changes)
-print("\nphase 2 (functions around the best h_0), seed 0\n" + header)
-print_row(best, results[best])
-for run_name in phase2:
-    print_row(run_name, phase2[run_name])
-print("baseline (linear_512_tanh in part3/q3_2_captioner, seed 0): val BLEU-4 16.47")
-
-# all five over seeds 0, 1, 2 (mean ± std), next to the old baseline
-ALL = dict(PHASE1)
-ALL["linear_256_tanh"] = {"init_hidden": "linear", "init_activation": "tanh", "hidden_dim": 256}
-ALL["linear_256_relu"] = {"init_hidden": "linear", "init_activation": "relu", "hidden_dim": 256}
-print("\nall, seeds 0, 1, 2\n| h_0 | val BLEU-4 | val perplexity | best epochs | trained params |\n|---|---|---|---|---|")
-for run_name in ALL:
-    rs = [result_of(run_name, ALL[run_name], seed) for seed in (0, 1, 2)]
-    bleu = mean_std([r["metrics"]["best_val_bleu"] for r in rs])
-    ppl = mean_std([r["metrics"]["val_perplexity"] for r in rs])
-    print(f"| {run_name} | {bleu[0]:.2f} ± {bleu[1]:.2f} | {ppl[0]:.2f} ± {ppl[1]:.2f} "
-          f"| {','.join(str(r['metrics']['best_epoch']) for r in rs)} | {rs[0]['num_params']:,} |")
-print("| old baseline linear_512_tanh | 16.42 ± 0.21 | 11.77 ± 0.20 | 11,9,5 | 2,994,312 |")
+print("\n| h_0 | val BLEU-4 | val perplexity | best epochs | trained params |")
+print("|---|---|---|---|---|")
+for run_name in VARIANTS:
+    runs = runs_of(EXPERIMENT, run_name)
+    bleu = mean_std([r["metrics"]["best_val_bleu"] for r in runs])
+    ppl = mean_std([r["metrics"]["val_perplexity"] for r in runs])
+    epochs = ",".join(str(r["metrics"]["best_epoch"]) for r in runs)
+    print(f"| {VARIANTS[run_name][0]} | {bleu[0]:.2f} ± {bleu[1]:.2f} | {ppl[0]:.2f} ± {ppl[1]:.2f} "
+          f"| {epochs} | {runs[0]['num_params']:,} |")

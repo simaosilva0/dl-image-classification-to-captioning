@@ -1,5 +1,5 @@
 # Q3.2: train and evaluate one captioner with the skeleton's train(), like part2/classify.py does
-# for the classifiers. Usage: run_seeds({"experiment": "part3/q3_2_captioner", "run_name": "cnn_gru"})
+# for the classifiers. Usage: run_seeds({"experiment": "part3/example", "run_name": "gru"})
 # trains seeds 0, 1, 2. Keys left out of a config take their value from DEFAULT_CONFIG.
 
 import math
@@ -109,8 +109,8 @@ def build_captioner(config, vocab_size, seed=None):
         encoder.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
     return Captioner(encoder, vocab_size, config["embed_dim"], config["hidden_dim"],
                      config["dropout"], config["freeze_encoder"],
-                     config.get("init_hidden", "linear"), config.get("init_activation", "tanh"),
-                     config.get("image_every_step", False), config.get("rnn", "gru"))
+                     config["init_hidden"], config["init_activation"], config["image_every_step"],
+                     config["rnn"])
 
 
 # Token-level cross-entropy with teacher forcing (the <pad> targets are ignored).

@@ -20,8 +20,8 @@ from train import get_device
 
 EXPERIMENT = "part3/q3_4_beam"
 # our best captioner (Q3.2/Q3.3)
-CAPTIONER_EXPERIMENT = "part3/q3_2_captioner"
-CAPTIONER_RUN = "cnn_pretrained_frozen"
+CAPTIONER_EXPERIMENT = "part3/q3_2_explore_h0"
+CAPTIONER_RUN = "linear_256_none"
 BEAM_SIZES = [1, 3, 5]
 SPLITS = ["validation", "test"]
 

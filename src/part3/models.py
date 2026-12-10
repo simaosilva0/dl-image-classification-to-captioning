@@ -1,6 +1,6 @@
 # Q3.2: the captioner, in the style of Show and Tell (Vinyals et al., 2015).
 # An image encoder (a Part 2 classifier without its output layer) turns the image into features f.
-# A GRU decoder starts from h_0 = W LayerNorm(f) + b (256 -> 256) and writes the caption one token at a time.
+# A GRU decoder starts from h_0, computed from f (Q3.2 step 1), and writes the caption one token at a time.
 
 import torch
 from torch import nn
@@ -13,9 +13,10 @@ class Captioner(nn.Module):
     # With freeze_encoder=True the encoder is not trained and always runs in eval mode (Q3.3).
     # init_hidden: "linear" (h_0 from a Linear of the features) or "none" (h_0 = the normalized
     # features, so hidden_dim must equal the feature size). init_activation: "tanh", "relu" or "none".
+    # feature_norm: "layernorm" (f goes through a LayerNorm first) or "none" (f is used as it is).
     def __init__(self, encoder, vocab_size, embed_dim=256, hidden_dim=256, dropout=0.3,
                  freeze_encoder=False, init_hidden="linear", init_activation="none",
-                 image_every_step=False, rnn="gru"):
+                 image_every_step=False, rnn="gru", feature_norm="layernorm"):
         super().__init__()
 
         # replace the classification layer by the identity: the encoder now returns the features
@@ -31,7 +32,12 @@ class Captioner(nn.Module):
         # LayerNorm puts the features of every image at the same scale (mean 0, std 1), whatever the
         # encoder: features that are too small would give every image almost the same h_0, and
         # features that are too large would saturate the GRU gates.
-        self.feature_norm = nn.LayerNorm(feature_dim)
+        if feature_norm == "layernorm":
+            self.feature_norm = nn.LayerNorm(feature_dim)
+        elif feature_norm == "none":
+            self.feature_norm = nn.Identity()
+        else:
+            raise ValueError(f"unknown feature_norm {feature_norm!r}")
         if init_hidden == "linear":
             self.init_hidden = nn.Linear(feature_dim, hidden_dim)   # image features -> h_0
         elif init_hidden == "none":

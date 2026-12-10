@@ -21,8 +21,8 @@ from results import REPO_ROOT, best_run_name, load_results, mean_std
 
 CNN_EXPERIMENT = "part2/q2_5_cnn_search"
 CNN_PERMUTED_EXPERIMENT = "part2/q2_5_cnn_permuted"
-# our choice from the table of q2_5_cnn_search.py: 64-128-256-512 is only 0.1 points better on
-# validation (far below the std) with 4x more parameters, so we kept the simpler 32-64-128-256
+# our choice from the table of q2_5_cnn_search.py: 32-64-128-256 (67.30 ± 0.70% on validation). Only its
+# GELU version is better, by 0.5 points (less than one std), so we kept the plain ReLU
 CNN_RUN = "cnn_32-64-128-256"
 EXPERIMENTS = {"linear": "part2/q2_1_lr_search", "MLP": "part2/q2_2_best", "CNN": CNN_EXPERIMENT}
 PERMUTED = {"MLP": "part2/q2_4_permuted", "CNN": CNN_PERMUTED_EXPERIMENT}

@@ -1,7 +1,9 @@
-# Q3.2 exploration, step 1: how h_0 is computed from the image features f. Baseline: h_0 = LayerNorm(f)
-# (GRU memory 256 = the feature size), the image only in h_0, embedding 256, dropout 0.3. Variants:
-# h_0 = W LayerNorm(f) + b with W 256 -> 256 and 256 -> 512, and tanh or ReLU around W LayerNorm(f) + b
-# (256 -> 256). Frozen Q2.5 CNN, seeds 0, 1, 2, validation only.
+# Q3.2 exploration, step 1: how h_0 is computed from the image features f, in 3 sub-steps.
+# Start: frozen Q2.5 CNN, the image only in h_0, GRU with memory 256, embedding 256, dropout 0.3.
+#   1a. baseline h_0 = f against h_0 = LayerNorm(f); the winner is called X
+#   1b. h_0 = W X + b with W 256 -> 256 and 256 -> 512 (GRU memory 512), against the winner of 1a
+#   1c. only if 1b chose a Linear: tanh(W X + b) with the same size, against it
+# Seeds 0, 1, 2, validation only; the winner is chosen by the rule of part3/explore.py and saved for step 2.
 #     python scripts/part3/q3_2_explore_h0.py
 
 import sys
@@ -10,58 +12,72 @@ from pathlib import Path
 # so we can import from src/
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-from part3.caption import DEFAULT_SEEDS, run_experiment
-from results import load_results, mean_std
+from part3.explore import FROZEN_CNN, changed, choose_winner, print_table, save_choice, settings, train_run
 
 EXPERIMENT = "part3/q3_2_explore_h0"
-FROZEN = {"pretrained": "part2/q2_5_cnn_search/cnn_32-64-128-256", "freeze_encoder": True}
 
-# run name -> (row name, what it changes in the default config); the baseline comes first
-VARIANTS = {
-    "ln_256_none": ("LayerNorm(f) (baseline)",
-                    {"init_hidden": "none", "init_activation": "none", "hidden_dim": 256}),
-    "linear_256_none": ("W LayerNorm(f) + b, 256 -> 256",
-                        {"init_hidden": "linear", "init_activation": "none", "hidden_dim": 256}),
-    "linear_512_none": ("W LayerNorm(f) + b, 256 -> 512",
-                        {"init_hidden": "linear", "init_activation": "none", "hidden_dim": 512}),
-    "linear_256_tanh": ("tanh(W LayerNorm(f) + b), 256 -> 256",
-                        {"init_hidden": "linear", "init_activation": "tanh", "hidden_dim": 256}),
-    "linear_256_relu": ("ReLU(W LayerNorm(f) + b), 256 -> 256",
-                        {"init_hidden": "linear", "init_activation": "relu", "hidden_dim": 256}),
-}
+# the start of the exploration (every setting that a later step changes is written here)
+BASE = settings({
+    "experiment": EXPERIMENT,
+    "run_name": "base",
+    "encoder": {"name": "cnn", "channels": [32, 64, 128, 256]},
+    "pretrained": FROZEN_CNN,
+    "freeze_encoder": True,
+    "feature_norm": "none",
+    "init_hidden": "none",
+    "init_activation": "none",
+    "hidden_dim": 256,
+    "image_every_step": False,
+    "rnn": "gru",
+    "embed_dim": 256,
+    "dropout": 0.3,
+})
 
+# 1a: f or LayerNorm(f)
+f_alone = changed(BASE, {"feature_norm": "none"})
+layer_norm = changed(BASE, {"feature_norm": "layernorm"})
+train_run(EXPERIMENT, "f_256_none", f_alone)
+train_run(EXPERIMENT, "ln_256_none", layer_norm)
+step_a = [
+    ("h_0 = f (baseline)", EXPERIMENT, "f_256_none"),
+    ("h_0 = LayerNorm(f)", EXPERIMENT, "ln_256_none"),
+]
+winner_a = choose_winner(step_a)
+print_table("step 1a: f or LayerNorm(f)", step_a, winner_a)
 
-# The results of a run name of an experiment, one per seed.
-def runs_of(experiment, run_name):
-    runs = []
-    for result in load_results(experiment):
-        if result["run_name"] == run_name:
-            runs.append(result)
-    return runs
+# X is the winner of 1a; the runs built on f alone get the prefix "f_"
+if winner_a[2] == "ln_256_none":
+    x_settings = layer_norm
+    x_name = "LayerNorm(f)"
+    prefix = ""
+else:
+    x_settings = f_alone
+    x_name = "f"
+    prefix = "f_"
 
+# 1b: a Linear from X to h_0, with memory 256 or 512
+step_b = [(f"h_0 = {x_name} (1a)", winner_a[1], winner_a[2])]
+for size in [256, 512]:
+    run_name = f"{prefix}linear_{size}_none"
+    train_run(EXPERIMENT, run_name, changed(x_settings, {"init_hidden": "linear", "hidden_dim": size}))
+    step_b.append((f"h_0 = W {x_name} + b, 256 -> {size}", EXPERIMENT, run_name))
+winner_b = choose_winner(step_b)
+print_table(f"step 1b: a Linear on {x_name}", step_b, winner_b)
 
-# train the seeds of each variant that have no results yet
-for run_name in VARIANTS:
-    for seed in DEFAULT_SEEDS:
-        done = False
-        for result in runs_of(EXPERIMENT, run_name):
-            if result["seed"] == seed:
-                done = True
-        if not done:
-            config = {"experiment": EXPERIMENT, "run_name": run_name}
-            for key in FROZEN:
-                config[key] = FROZEN[key]
-            changes = VARIANTS[run_name][1]
-            for key in changes:
-                config[key] = changes[key]
-            run_experiment(config, seed)
+# 1c: tanh around the Linear, only if 1b chose a Linear
+winner = winner_b
+candidates = step_b
+if winner_b != step_b[0]:
+    size = 256
+    if winner_b[2].endswith("512_none"):
+        size = 512
+    run_name = f"{prefix}linear_{size}_tanh"
+    tanh_settings = changed(x_settings, {"init_hidden": "linear", "hidden_dim": size, "init_activation": "tanh"})
+    train_run(EXPERIMENT, run_name, tanh_settings)
+    step_c = [winner_b, (f"h_0 = tanh(W {x_name} + b), 256 -> {size}", EXPERIMENT, run_name)]
+    winner = choose_winner(step_c)
+    print_table("step 1c: tanh around the Linear", step_c, winner)
+    candidates = step_c
 
-print("\n| h_0 | val BLEU-4 | val perplexity | best epochs | trained params |")
-print("|---|---|---|---|---|")
-for run_name in VARIANTS:
-    runs = runs_of(EXPERIMENT, run_name)
-    bleu = mean_std([r["metrics"]["best_val_bleu"] for r in runs])
-    ppl = mean_std([r["metrics"]["val_perplexity"] for r in runs])
-    epochs = ",".join(str(r["metrics"]["best_epoch"]) for r in runs)
-    print(f"| {VARIANTS[run_name][0]} | {bleu[0]:.2f} ± {bleu[1]:.2f} | {ppl[0]:.2f} ± {ppl[1]:.2f} "
-          f"| {epochs} | {runs[0]['num_params']:,} |")
+save_choice("h0", winner, candidates)
+print(f"\nstep 1 winner: {winner[0]}")

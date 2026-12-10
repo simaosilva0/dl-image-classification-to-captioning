@@ -1,11 +1,9 @@
-# Q3.2: the final CNN + GRU captioner, chosen on validation by the exploration scripts
-# (scripts/part3/q3_2_explore_*.py): the frozen Q2.5 CNN, LayerNorm, h_0 = W LayerNorm(f) + b
-# (256 -> 256), the image only in h_0, GRU with memory 256, embedding 256, dropout 0.3 (the defaults of
-# part3/caption.py). Seeds 0, 1, 2: val/test BLEU-4 and perplexity, the loss and perplexity curves
-# (figures/part3/q3_2_curves.pdf), the greedy captions of seed 0 for the first test image of 8 classes,
-# 4 good and 4 bad (figures/part3/q3_2_examples.pdf), and statistics of the test captions for the
-# typical errors.
-# Run scripts/part2/q2_5_cnn_search.py first (the encoder loads its checkpoints). Then:
+# Q3.2: the final captioner, chosen on validation by the exploration scripts
+# (scripts/part3/q3_2_explore_*.py, run them first): the winner of the last step, read from
+# results/part3/q3_2_choices/encoder.json. Seeds 0, 1, 2: val/test BLEU-4 and perplexity, the loss and
+# perplexity curves (figures/part3/q3_2_curves.pdf), the greedy captions of seed 0 for the first test
+# image of 8 classes, 4 good and 4 bad (figures/part3/q3_2_examples.pdf), and statistics of the test
+# captions for the typical errors. This script trains nothing.
 #     python scripts/part3/q3_2_captioner.py
 
 import math
@@ -21,43 +19,13 @@ import matplotlib.pyplot as plt
 
 from experiment import get_data
 from load_data import CLASSES
-from part3.caption import DEFAULT_SEEDS, run_experiment
+from part3.explore import final_model, runs_of
 from part3.vocab import tokenize
-from results import REPO_ROOT, load_results, mean_std
+from results import REPO_ROOT, mean_std
 
-# the final model is the step-1 winner of the exploration (the later steps kept it unchanged)
-EXPERIMENT = "part3/q3_2_explore_h0"
-PRETRAINED = "part2/q2_5_cnn_search/cnn_32-64-128-256"      # our Q2.5 classifier
-
-# run name -> what it changes in the default config
-ENCODERS = {
-    "linear_256_none": {"pretrained": PRETRAINED, "freeze_encoder": True,
-                        "init_hidden": "linear", "init_activation": "none", "hidden_dim": 256},
-}
-
-
-# The results of one run name (one per seed, sorted by seed).
-def runs_of(run_name):
-    runs = []
-    for result in load_results(EXPERIMENT):
-        if result["run_name"] == run_name:
-            runs.append(result)
-    return runs
-
-
-# Train the seeds of a run that have no results yet.
-def train_missing(run_name, seeds):
-    for seed in seeds:
-        done = False
-        for result in runs_of(run_name):
-            if result["seed"] == seed:
-                done = True
-        if not done:
-            config = {"experiment": EXPERIMENT, "run_name": run_name}
-            changes = ENCODERS[run_name]
-            for key in changes:
-                config[key] = changes[key]
-            run_experiment(config, seed)
+# the final model is the winner of the last exploration step (part3/explore.py)
+final = final_model()
+RUN = final["run_name"]
 
 
 # "mean ± std" of a list of numbers.
@@ -66,13 +34,8 @@ def mean_std_text(values):
     return f"{mean:.2f} ± {std:.2f}"
 
 
-# the model was chosen on validation by the exploration scripts (q3_2_explore_*.py): only it is
-# evaluated on the test set (train_missing only trains seeds that have no result yet)
-RUN = "linear_256_none"
-
-# the chosen model over 3 seeds
-train_missing(RUN, DEFAULT_SEEDS)
-runs = runs_of(RUN)
+# the chosen model over 3 seeds (the exploration already trained it; only it is reported on test)
+runs = runs_of(final["experiment"], RUN)
 seeds = []
 val_bleus = []
 test_bleus = []

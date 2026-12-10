@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from part3.caption import DEFAULT_SEEDS, run_experiment
+from part3.explore import final_model, train_run
 from results import load_results, mean_std
 
 EXPERIMENT = "part4/q4_1_transformer"
@@ -39,9 +40,8 @@ def runs_of(experiment, run_name):
     return runs
 
 
-# Train the seeds of a run that have no results yet, and return its results. With base=False the
-# run starts from the default config (the GRU of Q3.2) instead of BASE.
-def train(run_name, changes, base=True):
+# Train the seeds of a Transformer run (BASE plus some changes) that have no results yet, and return its results.
+def train(run_name, changes):
     for seed in DEFAULT_SEEDS:
         done = False
         for result in runs_of(EXPERIMENT, run_name):
@@ -49,9 +49,8 @@ def train(run_name, changes, base=True):
                 done = True
         if not done:
             config = {"experiment": EXPERIMENT, "run_name": run_name}
-            if base:
-                for key in BASE:
-                    config[key] = BASE[key]
+            for key in BASE:
+                config[key] = BASE[key]
             for key in changes:
                 config[key] = changes[key]
             run_experiment(config, seed)
@@ -114,9 +113,9 @@ print_rows(f"step 2: dropout ({layers} blocks)", step2)
 best = choose(step2)
 print(f"chosen: {best}")
 
-# our best RNN captioner: the final model of Q3.2 (frozen Q2.5 CNN + GRU, the default config), retrained
-# on this machine for a fair comparison of the training time
-gru = train("gru", {"pretrained": BASE["pretrained"], "freeze_encoder": True}, base=False)
+# our best RNN captioner: the final model of Q3.2 (part3/explore.py), retrained here for a fair
+# comparison of the training time
+gru = train_run(EXPERIMENT, "gru", final_model()["settings"])
 
 # the chosen Transformer against our best RNN captioner
 print("\n| decoder | val BLEU-4 | test BLEU-4 | val perplexity | test perplexity | trained params "

@@ -16,6 +16,7 @@ from experiment import get_data
 from load_data import CLASSES
 from metrics import class_mention_accuracy
 from part3.caption import DEFAULT_SEEDS, run_experiment
+from part3.explore import changed, final_model, train_run
 from results import load_results, mean_std
 
 EXPERIMENT = "part4/q4_2_pretrained"
@@ -49,8 +50,8 @@ def train(run_name, changes):
     return runs_of(EXPERIMENT, run_name)
 
 
-# the GRU decoder of Q3.2 (the default config) on the ResNet
-resnet_gru = train("resnet50_gru", RESNET)
+# the GRU decoder of Q3.2 (its final model) on the ResNet
+resnet_gru = train_run(EXPERIMENT, "resnet50_gru", changed(final_model()["settings"], RESNET))
 
 # the Transformer decoder chosen in Q4.1 on the ResNet
 transformer_config = runs_of(*TRANSFORMER)[0]["config"]

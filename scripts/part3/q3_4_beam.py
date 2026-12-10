@@ -1,6 +1,6 @@
 # Q3.4a: greedy decoding vs beam search (beam sizes 1, 3, 5), with the finished captions ranked
 # by their log-probability or by their log-probability divided by their length.
-# The captioner is CAPTIONER_RUN (all its seeds), trained by scripts/part3/q3_2_captioner.py; its
+# The captioner is the final model of Q3.2 (all its seeds), chosen by scripts/part3/q3_2_explore_*.py; its
 # checkpoints must be on this machine. For each seed and setting we save the val and test BLEU-4, the
 # average caption length and the distinct words and bigrams (results/part3/q3_4_beam/), then print a
 # table with the mean ± std over the seeds. The decoding setting is chosen on validation.
@@ -15,13 +15,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from metrics import bleu4, distinct_ngrams
 from part3.beam import generate_beam
 from part3.caption import generate, get_vocab, image_loader, load_trained_captioner, references
+from part3.explore import final_model
 from results import REPO_ROOT, load_results, mean_std, result_path, save_result
 from train import get_device
 
 EXPERIMENT = "part3/q3_4_beam"
-# our best captioner (Q3.2/Q3.3)
-CAPTIONER_EXPERIMENT = "part3/q3_2_explore_h0"
-CAPTIONER_RUN = "linear_256_none"
+# our best captioner: the final model of Q3.2
+CAPTIONER_EXPERIMENT = final_model()["experiment"]
+CAPTIONER_RUN = final_model()["run_name"]
 BEAM_SIZES = [1, 3, 5]
 SPLITS = ["validation", "test"]
 

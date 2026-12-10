@@ -30,7 +30,8 @@ DEFAULT_CONFIG = {
     "pretrained": None,       # e.g. "part2/q2_5_cnn_search/cnn_32-64-128-256": the encoder starts
                               # from that classifier's checkpoint with the same seed (Q3.3)
     "freeze_encoder": False,  # Q3.3: keep the encoder fixed
-    "init_hidden": "linear",  # h_0 = W LayerNorm(f) + b (chosen on validation), or "none": LayerNorm(f) alone
+    "feature_norm": "layernorm",  # "layernorm": f goes through a LayerNorm before h_0, or "none"
+    "init_hidden": "linear",  # h_0 = W X + b (X = f after feature_norm), or "none": h_0 = X
     "init_activation": "none",  # the function around h_0: "none", "tanh" or "relu"
     "image_every_step": False,  # the image also enters every GRU step, next to the word embedding
     "rnn": "gru",             # the decoder: "gru" or "lstm"
@@ -110,6 +111,9 @@ def build_captioner(config, vocab_size, seed=None):
     # keys added in Part 4 take their default value in older results
     full = dict(DEFAULT_CONFIG)
     full.update(config)
+    # every run saved before feature_norm existed used the LayerNorm
+    if "feature_norm" not in config:
+        full["feature_norm"] = "layernorm"
     config = full
     if config["encoder"]["name"] in ("resnet18", "resnet50"):
         # Q4.2: a torchvision ResNet pretrained on ImageNet (its weights, not ours)
@@ -129,7 +133,7 @@ def build_captioner(config, vocab_size, seed=None):
     return Captioner(encoder, vocab_size, config["embed_dim"], config["hidden_dim"],
                      config["dropout"], config["freeze_encoder"],
                      config["init_hidden"], config["init_activation"], config["image_every_step"],
-                     config["rnn"])
+                     config["rnn"], config["feature_norm"])
 
 
 # Token-level cross-entropy with teacher forcing (the <pad> targets are ignored).

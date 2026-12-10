@@ -2,9 +2,9 @@
 # (scripts/part3/q3_2_explore_*.py): the frozen Q2.5 CNN, LayerNorm, h_0 = W LayerNorm(f) + b
 # (256 -> 256), the image only in h_0, GRU with memory 256, embedding 256, dropout 0.3 (the defaults of
 # part3/caption.py). Seeds 0, 1, 2: val/test BLEU-4 and perplexity, the loss and perplexity curves
-# (figures/part3/q3_2_curves.pdf), the greedy captions of seed 0 for the first test image of each
-# class (figures/part3/q3_2_examples.pdf: fixed in advance, not hand-picked), and statistics of the
-# test captions for the typical errors.
+# (figures/part3/q3_2_curves.pdf), the greedy captions of seed 0 for the first test image of 8 classes,
+# 4 good and 4 bad (figures/part3/q3_2_examples.pdf), and statistics of the test captions for the
+# typical errors.
 # Run scripts/part2/q2_5_cnn_search.py first (the encoder loads its checkpoints). Then:
 #     python scripts/part3/q3_2_captioner.py
 
@@ -138,7 +138,8 @@ fig.savefig(path)
 plt.close(fig)
 print(f"saved {path.relative_to(REPO_ROOT)}")
 
-# greedy captions of seed 0 for the first test image of each class
+# greedy captions of seed 0 for the first test image of 8 classes: 4 good cases, then 4 bad ones
+EXAMPLE_CLASSES = ["airplane", "bus", "cat", "dog", "elephant", "motorcycle", "train", "truck"]
 data, _, _ = get_data()
 for run in runs:
     if run["seed"] == 0:
@@ -146,13 +147,14 @@ for run in runs:
         break
 labels = data["test"]["labels"]
 
-# index of the first test image of each class
+# index of the first test image of each of those classes
 examples = []
-for c in range(len(CLASSES)):
+for name in EXAMPLE_CLASSES:
+    c = CLASSES.index(name)
     first = (labels == c).nonzero()[0].item()
     examples.append(first)
 
-fig, axes = plt.subplots(2, 5, figsize=(13, 7))
+fig, axes = plt.subplots(2, 4, figsize=(10, 7.2))
 axes = axes.flatten()
 print("\n| test image | class | generated (seed 0) | first reference |\n|---|---|---|---|")
 for j in range(len(examples)):
@@ -165,11 +167,13 @@ for j in range(len(examples)):
     # imshow wants (H, W, 3)
     ax.imshow(data["test"]["images"][i].permute(1, 2, 0))
     ax.set_title(f"test {i} ({CLASSES[labels[i]]})", fontsize=9)
-    text = textwrap.fill("ours: " + generated, 30) + "\n\n" + textwrap.fill("ref: " + reference, 30)
+    # a non-breaking space keeps the final "." on the line of the last word
+    generated = generated.replace(" .", "\u00a0.")
+    text = textwrap.fill("ours: " + generated, 34) + "\n\n" + textwrap.fill("ref: " + reference, 34)
     ax.set_xlabel(text, fontsize=8, loc="left")
     ax.set_xticks([])
     ax.set_yticks([])
-fig.tight_layout()
+fig.tight_layout(h_pad=1.5)
 path = REPO_ROOT / "figures" / "part3" / "q3_2_examples.pdf"
 fig.savefig(path)
 plt.close(fig)

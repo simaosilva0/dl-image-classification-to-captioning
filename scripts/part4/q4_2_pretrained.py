@@ -3,9 +3,10 @@
 # Transformer of Q4.1 (cross-attention to the 7 x 7 grid). Everything else is unchanged. Seeds 0, 1, 2.
 # The table compares the four encoder/decoder pairs: BLEU-4 and perplexity, class mention accuracy
 # (does the caption name the class of the image?), parameters, and training time.
-# Run scripts/part4/q4_1_transformer.py first (its chosen run is TRANSFORMER below). Then:
+# Run scripts/part4/q4_1_transformer.py first (it saves its chosen Transformer). Then:
 #     python scripts/part4/q4_2_pretrained.py
 
+import json
 import sys
 from pathlib import Path
 
@@ -15,13 +16,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from experiment import get_data
 from load_data import CLASSES
 from metrics import class_mention_accuracy
-from part3.caption import DEFAULT_SEEDS, run_experiment
-from part3.explore import changed, final_model, train_run
-from results import load_results, mean_std
+from part3.explore import changed, final_model, settings, train_run
+from results import RESULTS_DIR, load_results, mean_std
 
 EXPERIMENT = "part4/q4_2_pretrained"
 RNN = ("part4/q4_1_transformer", "gru")       # our CNN + GRU (Q3.2), retrained by q4_1_transformer.py
-TRANSFORMER = ("part4/q4_1_transformer", sys.argv[1] if len(sys.argv) > 1 else "L3_p0.1")
+# the Transformer chosen by q4_1_transformer.py
+with open(RESULTS_DIR / "part4" / "q4_1_choice.json") as f:
+    TRANSFORMER = ("part4/q4_1_transformer", json.load(f)["run_name"])
 
 RESNET = {"encoder": {"name": "resnet50"}, "pretrained": None, "freeze_encoder": True}
 
@@ -35,30 +37,12 @@ def runs_of(experiment, run_name):
     return runs
 
 
-# Train the seeds of a run that have no results yet, and return its results.
-def train(run_name, changes):
-    for seed in DEFAULT_SEEDS:
-        done = False
-        for result in runs_of(EXPERIMENT, run_name):
-            if result["seed"] == seed:
-                done = True
-        if not done:
-            config = {"experiment": EXPERIMENT, "run_name": run_name}
-            for key in changes:
-                config[key] = changes[key]
-            run_experiment(config, seed)
-    return runs_of(EXPERIMENT, run_name)
-
-
 # the GRU decoder of Q3.2 (its final model) on the ResNet
 resnet_gru = train_run(EXPERIMENT, "resnet50_gru", changed(final_model()["settings"], RESNET))
 
 # the Transformer decoder chosen in Q4.1 on the ResNet
-transformer_config = runs_of(*TRANSFORMER)[0]["config"]
-changes = dict(RESNET)
-for key in ["decoder", "embed_dim", "num_layers", "num_heads", "ff_dim", "dropout"]:
-    changes[key] = transformer_config[key]
-resnet_transformer = train("resnet50_transformer", changes)
+transformer_settings = settings(runs_of(*TRANSFORMER)[0]["config"])
+resnet_transformer = train_run(EXPERIMENT, "resnet50_transformer", changed(transformer_settings, RESNET))
 
 data, _, _ = get_data()
 labels = data["test"]["labels"]

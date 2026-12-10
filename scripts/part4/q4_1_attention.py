@@ -4,6 +4,7 @@
 # Run scripts/part4/q4_1_transformer.py first. Then:
 #     python scripts/part4/q4_1_attention.py
 
+import json
 import sys
 from pathlib import Path
 
@@ -17,10 +18,12 @@ import torch.nn.functional as F
 from experiment import get_data
 from load_data import CLASSES
 from part3.caption import get_vocab, load_trained_captioner
-from results import REPO_ROOT, load_results
+from results import REPO_ROOT, RESULTS_DIR, load_results
 
 EXPERIMENT = "part4/q4_1_transformer"
-RUN = sys.argv[1] if len(sys.argv) > 1 else "L3_p0.1"     # the run chosen by q4_1_transformer.py
+# the run chosen by q4_1_transformer.py
+with open(RESULTS_DIR / "part4" / "q4_1_choice.json") as f:
+    RUN = json.load(f)["run_name"]
 CLASSES_SHOWN = ["airplane", "bus", "cat", "giraffe"]     # the first test image of each
 WORDS_SHOWN = 6                                           # first generated words per image
 

@@ -6,8 +6,10 @@
 # Then the chosen Transformer is compared with our best RNN captioner (the final GRU of Q3.2, trained
 # again here as run "gru" so that both training times are measured on the same machine): BLEU-4 and
 # perplexity on validation and test, parameters, and training time.
+# The chosen Transformer is saved in results/part4/q4_1_choice.json.
 #     python scripts/part4/q4_1_transformer.py
 
+import json
 import sys
 from pathlib import Path
 
@@ -16,9 +18,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from part3.caption import DEFAULT_SEEDS, run_experiment
 from part3.explore import final_model, train_run
-from results import load_results, mean_std
+from results import RESULTS_DIR, load_results, mean_std
 
 EXPERIMENT = "part4/q4_1_transformer"
+CHOICE_PATH = RESULTS_DIR / "part4" / "q4_1_choice.json"     # the chosen Transformer
 
 # every Transformer: frozen Q2.5 CNN, d_model 256, 4 heads, feed-forward 1024, the Part 2 protocol
 BASE = {
@@ -112,6 +115,11 @@ step2[f"L{layers}_p0.3"] = train(f"L{layers}_p0.3", {"num_layers": layers, "drop
 print_rows(f"step 2: dropout ({layers} blocks)", step2)
 best = choose(step2)
 print(f"chosen: {best}")
+
+# save the chosen run for q4_1_attention.py and q4_2_pretrained.py
+CHOICE_PATH.parent.mkdir(parents=True, exist_ok=True)
+with open(CHOICE_PATH, "w") as f:
+    json.dump({"run_name": best}, f, indent=2)
 
 # our best RNN captioner: the final model of Q3.2 (part3/explore.py), retrained here for a fair
 # comparison of the training time

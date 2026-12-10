@@ -1,5 +1,5 @@
 # Q4.2: a pretrained image encoder. A ResNet-50 trained on ImageNet (torchvision), frozen, replaces our
-# Q2.5 CNN under both of our decoders: the GRU of Q3.2 (h_0 from the pooled 2048 features) and the
+# Q2.5 CNN under both of our decoders: the RNN of Q3.2 (h_0 from the pooled 2048 features) and the
 # Transformer of Q4.1 (cross-attention to the 7 x 7 grid). Everything else is unchanged. Seeds 0, 1, 2.
 # The table compares the four encoder/decoder pairs: BLEU-4 and perplexity, class mention accuracy
 # (does the caption name the class of the image?), parameters, and training time.
@@ -37,8 +37,11 @@ def runs_of(experiment, run_name):
     return runs
 
 
-# the GRU decoder of Q3.2 (its final model) on the ResNet
-resnet_gru = train_run(EXPERIMENT, "resnet50_gru", changed(final_model()["settings"], RESNET))
+# the RNN decoder of Q3.2 (its final model) on the ResNet; h_0 = LayerNorm(f) needs 256 features,
+# so a linear layer maps the 2048 ResNet features to the 256 of the hidden state
+resnet_rnn_settings = changed(final_model()["settings"], RESNET)
+resnet_rnn_settings["init_hidden"] = "linear"
+resnet_gru = train_run(EXPERIMENT, "resnet50_gru", resnet_rnn_settings)
 
 # the Transformer decoder chosen in Q4.1 on the ResNet
 transformer_settings = settings(runs_of(*TRANSFORMER)[0]["config"])

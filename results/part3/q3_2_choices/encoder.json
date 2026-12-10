@@ -1,0 +1,60 @@
+{
+  "step": "encoder",
+  "name": "frozen (reference, step 5)",
+  "experiment": "part3/q3_2_explore_embedding",
+  "run_name": "embed_128",
+  "settings": {
+    "min_count": 5,
+    "encoder": {
+      "name": "cnn",
+      "channels": [
+        32,
+        64,
+        128,
+        256
+      ]
+    },
+    "pretrained": "part2/q2_5_cnn_search/cnn_32-64-128-256",
+    "freeze_encoder": true,
+    "feature_norm": "layernorm",
+    "init_hidden": "linear",
+    "init_activation": "none",
+    "image_every_step": false,
+    "rnn": "gru",
+    "decoder": "rnn",
+    "num_layers": 3,
+    "num_heads": 4,
+    "ff_dim": 1024,
+    "embed_dim": 128,
+    "hidden_dim": 256,
+    "dropout": 0.3,
+    "optimizer": "adam",
+    "lr": 0.001,
+    "momentum": 0.0,
+    "weight_decay": 0.0,
+    "schedule": "cosine",
+    "step_size": 10,
+    "gamma": 0.1,
+    "epochs": 50,
+    "patience": 10,
+    "batch_size": 64,
+    "grad_clip": 5.0
+  },
+  "candidates": [
+    [
+      "frozen (reference, step 5)",
+      "part3/q3_2_explore_embedding",
+      "embed_128"
+    ],
+    [
+      "finetuned",
+      "part3/q3_2_explore_encoder",
+      "finetuned"
+    ],
+    [
+      "scratch",
+      "part3/q3_2_explore_encoder",
+      "scratch"
+    ]
+  ]
+}

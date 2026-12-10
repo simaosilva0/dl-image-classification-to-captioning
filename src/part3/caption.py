@@ -13,6 +13,7 @@ from experiment import get_data, make_deterministic, make_optimizer, make_schedu
 from metrics import bleu4
 from part2.models import build_model
 from part3.models import Captioner
+from part4.models import PretrainedResNet, TransformerCaptioner
 from part3.vocab import Vocabulary, tokenize
 from results import REPO_ROOT, checkpoint_path, mean_std, save_result
 from train import count_parameters, get_device, train
@@ -33,6 +34,10 @@ DEFAULT_CONFIG = {
     "init_activation": "none",  # the function around h_0: "none", "tanh" or "relu"
     "image_every_step": False,  # the image also enters every GRU step, next to the word embedding
     "rnn": "gru",             # the decoder: "gru" or "lstm"
+    "decoder": "rnn",         # Q4.1: "rnn" (the GRU/LSTM above) or "transformer"
+    "num_layers": 3,          # transformer only: decoder blocks
+    "num_heads": 4,           # transformer only: attention heads
+    "ff_dim": 1024,           # transformer only: hidden size of the feed-forward layer
     "embed_dim": 256,
     "hidden_dim": 256,
     "dropout": 0.3,
@@ -102,11 +107,25 @@ def image_loader(split, batch_size):
 
 # The captioner of a config. With a pretrained encoder and a seed, it starts from that Part 2 checkpoint.
 def build_captioner(config, vocab_size, seed=None):
-    encoder = build_model(config["encoder"])
+    # keys added in Part 4 take their default value in older results
+    full = dict(DEFAULT_CONFIG)
+    full.update(config)
+    config = full
+    if config["encoder"]["name"] in ("resnet18", "resnet50"):
+        # Q4.2: a torchvision ResNet pretrained on ImageNet (its weights, not ours)
+        _, mean, std = get_data()
+        encoder = PretrainedResNet(config["encoder"]["name"], mean, std)
+    else:
+        encoder = build_model(config["encoder"])
     if config["pretrained"] is not None and seed is not None:
         experiment, run_name = config["pretrained"].rsplit("/", 1)
         path = checkpoint_path(experiment, run_name, seed)
         encoder.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
+    if config["decoder"] == "transformer":
+        # Q4.1: embed_dim is the model size d_model; hidden_dim is not used
+        return TransformerCaptioner(encoder, vocab_size, config["embed_dim"], config["num_layers"],
+                                    config["num_heads"], config["ff_dim"], config["dropout"],
+                                    config["freeze_encoder"])
     return Captioner(encoder, vocab_size, config["embed_dim"], config["hidden_dim"],
                      config["dropout"], config["freeze_encoder"],
                      config["init_hidden"], config["init_activation"], config["image_every_step"],

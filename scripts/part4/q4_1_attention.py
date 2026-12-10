@@ -1,0 +1,82 @@
+# Q4.1: where the Transformer looks. For a few test images, the chosen Transformer (seed 0) writes its
+# greedy caption; for each generated word we show the cross-attention of the last block over the
+# 8 x 8 image regions (averaged over the heads), upsampled to the 64 x 64 image.
+# Run scripts/part4/q4_1_transformer.py first. Then:
+#     python scripts/part4/q4_1_attention.py
+
+import sys
+from pathlib import Path
+
+# so we can import from src/
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+
+import matplotlib.pyplot as plt
+import torch
+import torch.nn.functional as F
+
+from experiment import get_data
+from load_data import CLASSES
+from part3.caption import get_vocab, load_trained_captioner
+from results import REPO_ROOT, load_results
+
+EXPERIMENT = "part4/q4_1_transformer"
+RUN = sys.argv[1] if len(sys.argv) > 1 else "L3_p0.1"     # the run chosen by q4_1_transformer.py
+CLASSES_SHOWN = ["airplane", "bus", "cat", "giraffe"]     # the first test image of each
+WORDS_SHOWN = 6                                           # first generated words per image
+
+result = None
+for r in load_results(EXPERIMENT):
+    if r["run_name"] == RUN and r["seed"] == 0:
+        result = r
+model = load_trained_captioner(result)
+vocab = get_vocab(result["config"]["min_count"])
+data, mean, std = get_data()
+labels = data["test"]["labels"]
+
+
+# Greedy caption of one image, with the cross-attention map (H, W) of every generated token.
+@torch.no_grad()
+def caption_with_attention(image):
+    state = model.start(image.unsqueeze(0))
+    token = torch.tensor([vocab.bos_id])
+    words, maps = [], []
+    for _ in range(30):
+        scores, state = model.step(token, state)
+        token = scores.argmax(dim=1)
+        word = vocab.tokens[token.item()]
+        if word == "<eos>":
+            break
+        words.append(word)
+        # the attention of the last position, the one that produced this word
+        maps.append(model.cross_attention_maps()[0, -1])
+    return words, maps
+
+
+fig, axes = plt.subplots(len(CLASSES_SHOWN), WORDS_SHOWN + 1, figsize=(1.6 * (WORDS_SHOWN + 1), 1.9 * len(CLASSES_SHOWN)))
+for row, name in enumerate(CLASSES_SHOWN):
+    i = (labels == CLASSES.index(name)).nonzero()[0].item()
+    pixels = data["test"]["images"][i].float() / 255                 # (3, 64, 64) in [0, 1]
+    standardized = (pixels - mean.view(3, 1, 1)) / std.view(3, 1, 1)
+    words, maps = caption_with_attention(standardized)
+    print(f"test {i} ({name}): {' '.join(words)}")
+
+    axes[row, 0].imshow(pixels.permute(1, 2, 0))
+    axes[row, 0].set_title(f"test {i} ({name})", fontsize=8)
+    for col in range(1, WORDS_SHOWN + 1):
+        ax = axes[row, col]
+        if col - 1 < len(words):
+            # 8 x 8 attention -> 64 x 64, drawn over the image
+            attention = F.interpolate(maps[col - 1][None, None], size=(64, 64), mode="bilinear",
+                                      align_corners=False)[0, 0]
+            ax.imshow(pixels.permute(1, 2, 0))
+            ax.imshow(attention, cmap="jet", alpha=0.5)
+            ax.set_title(words[col - 1], fontsize=9)
+    for ax in axes[row]:
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.axis("off")
+fig.tight_layout()
+path = REPO_ROOT / "figures" / "part4" / "q4_1_attention.pdf"
+path.parent.mkdir(parents=True, exist_ok=True)
+fig.savefig(path)
+print(f"saved {path.relative_to(REPO_ROOT)}")

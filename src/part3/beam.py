@@ -18,7 +18,7 @@ from part3.caption import MAX_LENGTH
 def beam_search(model, image, vocab, beam_size, max_length=MAX_LENGTH):
     device = image.device
     # start with a single beam: no tokens yet, log p = 0, last token <bos>
-    h = model.start(image.unsqueeze(0))                 # (1, 1, hidden)
+    h = model.start(image.unsqueeze(0))                 # (1, 1, hidden), or (h, c) for an LSTM
     beams = [[]]                                        # the token ids of each beam
     scores = torch.zeros(1, device=device)              # log p of each beam
     last = torch.tensor([vocab.bos_id], device=device)  # the last token of each beam
@@ -60,8 +60,11 @@ def beam_search(model, image, vocab, beam_size, max_length=MAX_LENGTH):
             break
         scores = torch.tensor(new_scores, device=device)
         last = torch.tensor(new_last, device=device)
-        # each beam keeps the GRU state of the beam it came from
-        h = h[:, parents]
+        # each beam keeps the state of the beam it came from (an LSTM state is the pair (h, c))
+        if isinstance(h, tuple):
+            h = (h[0][:, parents], h[1][:, parents])
+        else:
+            h = h[:, parents]
 
     # max_length reached: the unfinished beams count too
     scores = scores.tolist()

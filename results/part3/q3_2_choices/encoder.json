@@ -1,8 +1,8 @@
 {
   "step": "encoder",
-  "name": "frozen (reference, step 5)",
-  "experiment": "part3/q3_2_explore_embedding",
-  "run_name": "embed_128",
+  "name": "finetuned",
+  "experiment": "part3/q3_2_explore_encoder",
+  "run_name": "finetuned",
   "settings": {
     "min_count": 5,
     "encoder": {
@@ -15,7 +15,7 @@
       ]
     },
     "pretrained": "part2/q2_5_cnn_search/cnn_32-64-128-256",
-    "freeze_encoder": true,
+    "freeze_encoder": false,
     "feature_norm": "layernorm",
     "init_hidden": "linear",
     "init_activation": "none",

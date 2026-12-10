@@ -82,41 +82,17 @@ def stat(runs, key):
 
 
 # The winner of a step. candidates is a list of (row name, experiment, run name), the reference first.
-#   1. the candidate with the highest mean val BLEU-4 leads
-#   2. a candidate less than CLOSE points below it, with at most as many trained parameters, counts
-#      as equally good; among those, the simplest wins: the fewest trained parameters, then the
-#      earliest in the list (the reference, or the variant that adds nothing, such as no tanh)
+# The candidate with the highest mean val BLEU-4 wins (on an exact tie, the earlier one in the list).
 # The val perplexity is printed in the tables but not used to choose.
-CLOSE = 0.10
-
-
 def choose_winner(candidates):
-    runs = {}
-    for name, experiment, run_name in candidates:
-        runs[name] = runs_of(experiment, run_name)
-
-    # 1. the highest mean BLEU-4
-    leader = None
+    winner = None
     best_mean = None
-    for name, _, _ in candidates:
-        mean, _ = stat(runs[name], "best_val_bleu")
+    for name, experiment, run_name in candidates:
+        mean, _ = stat(runs_of(experiment, run_name), "best_val_bleu")
         if best_mean is None or mean > best_mean:
             best_mean = mean
-            leader = name
-    leader_params = runs[leader][0]["num_params"]
-
-    # 2. the simplest of the candidates that are as good as the leader
-    winner = None
-    for name, _, _ in candidates:
-        mean, _ = stat(runs[name], "best_val_bleu")
-        params = runs[name][0]["num_params"]
-        if best_mean - mean < CLOSE and params <= leader_params:
-            if winner is None or params < runs[winner][0]["num_params"]:
-                winner = name
-
-    for candidate in candidates:
-        if candidate[0] == winner:
-            return candidate
+            winner = (name, experiment, run_name)
+    return winner
 
 
 # Print the table of a step, with the winner marked.

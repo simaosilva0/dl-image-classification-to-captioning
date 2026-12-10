@@ -13,8 +13,7 @@ What each part of our code does and why we built it that way, in plain words, so
 9. [Q2.2: choosing the training protocol](#9-q22-choosing-the-training-protocol)
 10. [Q2.3: which design choices matter](#10-q23-which-design-choices-matter)
 11. [Q2.4: what an MLP assumes about images](#11-q24-what-an-mlp-assumes-about-images)
-12. [Q3.2: the captioner, chosen in 6 steps](#12-q32-the-captioner-chosen-in-6-steps)
-13. [Common mistakes](#common-mistakes)
+12. [Common mistakes](#common-mistakes)
 ## 1. Folder layout
 
 The skeleton files and our shared code live in `src/`, code for one part lives in `src/part2/` or `src/part3/`, and the scripts that produce report numbers live in `scripts/part2/` and `scripts/part3/`.
@@ -248,48 +247,6 @@ The helpers are in Tommy's `src/part2/inductive_biases.py`, shared with the CNN 
 - **The report keeps the zero-padding CNN.** It was chosen on validation, and circular padding is worse there. This is an extra experiment that explains the shift curve, one sentence in the report.
 - **Same config, seeds and protocol**, so the only difference between the two networks is the padding.
 - **Shifts 0 to 8 one by one, then 12, 16, 24, 32**, to show the multiples-of-8 pattern.
-
-## 12. Q3.2: the captioner, chosen in 6 steps
-
-We started from a simple baseline and changed **one thing per step**, keeping the best option before moving on. Each option runs with seeds 0, 1, 2 and is compared on **validation only**. The scripts are `scripts/part3/q3_2_explore_<step>.py` and the results are in `results/part3/q3_2_explore_<step>/`. Steps 2 to 6 compare against the step-1 winner, so their reference row is `q3_2_explore_h0/linear_256_none`.
-
-**Baseline:** the frozen Q2.5 CNN (`cnn_32-64-128-256`) → its 256 features f → LayerNorm → h_0 = LayerNorm(f) → GRU (1 layer, memory 256), embedding 256, dropout 0.3 → Linear 256 → 2184 words. Trained with teacher forcing and token-level cross-entropy, the Part 2 protocol (Adam 1e-3, cosine, 50 epochs, patience 10, batch 64), gradient clipping 5, and the epoch with the best val BLEU-4.
-
-**Choice rule:** the best mean val BLEU-4. An option less than one std below the best is a tie; ties go to the lower val perplexity (if the gap is larger than the stds), then to fewer trained parameters, then to the reference.
-
-### Results (RTX 3060 Ti, 3 seeds, validation)
-| step | run | what it is | val BLEU-4 | val perplexity | trained params |
-|---|---|---|---|---|---|
-| 1. h_0 | `ln_256_none` | **baseline**: h_0 = LayerNorm(f) | 16.31 ± 0.37 | 11.76 ± 0.40 | 1,515,656 |
-| | `linear_256_none` | h_0 = W LayerNorm(f) + b, 256 → 256 (**chosen: the final model**) | **17.16 ± 0.38** | 11.60 ± 0.10 | 1,581,448 |
-| | `linear_512_none` | h_0 = W LayerNorm(f) + b, 256 → 512 (memory 512) | 16.62 ± 0.19 | 12.40 ± 0.10 | 2,994,312 |
-| | `linear_256_tanh` | tanh(W LayerNorm(f) + b), 256 → 256 | 16.53 ± 0.04 | 11.43 ± 0.05 | 1,581,448 |
-| | `linear_256_relu` | ReLU(W LayerNorm(f) + b), 256 → 256 | 16.66 ± 0.18 | 11.64 ± 0.18 | 1,581,448 |
-| 2. image | `h0_and_every_step` | the image in h_0 and also at every step, next to the word embedding | 16.85 ± 0.53 | 11.78 ± 0.08 | 1,843,848 |
-| 3. embedding | `embed_128` | embedding 128 | 16.88 ± 0.24 | 12.23 ± 0.41 | 1,203,592 |
-| | `embed_512` | embedding 512 | 16.68 ± 0.28 | 11.77 ± 0.22 | 2,337,160 |
-| 4. RNN | `lstm` | LSTM instead of GRU (c_0 = 0) | 16.10 ± 0.65 | 11.47 ± 0.34 | 1,713,032 |
-| 5. dropout | `dropout_0.2` | dropout 0.2 | 16.96 ± 0.47 | 11.78 ± 0.20 | 1,581,448 |
-| | `dropout_0.5` | dropout 0.5 | 16.88 ± 0.49 | 12.80 ± 1.89 | 1,581,448 |
-| 6. encoder | `finetuned` | the CNN starts from Q2.5 and trains with the decoder | 17.13 ± 0.64 | 12.06 ± 0.24 | 1,969,864 |
-| | `scratch` | the CNN starts from random weights and trains with the decoder | 16.23 ± 0.55 | 11.82 ± 0.07 | 1,969,864 |
-
-- **Step 1:** the Linear helps (+0.85 over the baseline). Memory 256 beats 512, which overfits faster (best epochs 2, 2, 10). A function around h_0 (tanh, ReLU) does not help.
-- **Steps 2 to 5:** no variant beats the reference. Four of them tie on BLEU-4 (the image at every step, embedding 128, dropout 0.2 and 0.5), but none wins the tie-break. The image at every step and embedding 128 have a clearly worse perplexity. Dropout 0.2 and 0.5 also tie on perplexity and have the same parameters, so the reference stays.
-- **Step 6:** finetuned ties on BLEU-4 (17.13 vs 17.16) but has a worse perplexity (12.06 vs 11.60), so **frozen** stays. It is also simpler: 388,416 fewer trained parameters. From scratch is about 1 point worse. These are also the frozen vs jointly-trained runs of Q3.3(a)(ii).
-
-### The final model on the test set
-**Final model:** `q3_2_explore_h0/linear_256_none`. This is the frozen Q2.5 CNN → LayerNorm → h_0 = W LayerNorm(f) + b (256 → 256), with the image only in h_0, a GRU with memory 256, embedding 256 and dropout 0.3. It is the default of `DEFAULT_CONFIG` in `src/part3/caption.py`. Only this model is evaluated on test, by `scripts/part3/q3_2_captioner.py` (no training; it also makes `figures/part3/q3_2_curves.pdf` and `q3_2_examples.pdf`).
-
-| | validation | test |
-|---|---|---|
-| BLEU-4 | 17.16 ± 0.38 | 15.29 ± 0.33 |
-| perplexity | 11.60 ± 0.10 | 11.95 ± 0.04 |
-
-### For Q3.3 and Q3.4
-- The checkpoints are on Tommy's GPU PC, not in the repo.
-- `q3_4_beam.py` already loads the final model.
-- `q3_3_analysis.py` still saves to `part3/q3_2_captioner`, a folder that no longer exists. When you run it, it trains its runs from scratch with the final model. The MLP runs must be redone with this model, changing only the encoder.
 
 ## Common mistakes
 

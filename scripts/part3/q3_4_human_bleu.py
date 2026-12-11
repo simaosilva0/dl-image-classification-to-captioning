@@ -1,6 +1,7 @@
 # Q3.4 / Q4.2: a scale for BLEU-4. Scores each human test caption against the other four references
 # of its image, and our captioners the same way (against four references, leaving out one at a time),
-# so both numbers are comparable. Reads saved captions only; trains nothing.
+# so both numbers are comparable. Also scores the beam 5 captions of Q3.4 on this scale.
+# Reads saved captions only; trains nothing.
 #     python scripts/part3/q3_4_human_bleu.py
 
 import sys
@@ -66,3 +67,13 @@ for name, experiment, run_name in models:
         values.append(bleu_four_refs(hyps, captions))
     mean, std = mean_std(values)
     print(f"{name}: {mean:.2f} ± {std:.2f} BLEU-4 against four references")
+
+# the beam 5 captions of the Q3.2 captioner (Q3.4), scored the same way
+values = []
+for run in runs_of("part3/q3_4_beam", final["run_name"]):
+    hyps = []
+    for caption in run["settings"]["beam 5, log-prob"]["test"]["captions"]:
+        hyps.append(caption.split())
+    values.append(bleu_four_refs(hyps, captions))
+mean, std = mean_std(values)
+print(f"our CNN + GRU (Q3.2) with beam 5: {mean:.2f} ± {std:.2f} BLEU-4 against four references")

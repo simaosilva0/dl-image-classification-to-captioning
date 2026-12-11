@@ -67,7 +67,7 @@ The trained weights are not in the repository: the statement does not allow chec
 | Table 6, Figures 5 and 6: the final captioner | `scripts/part3/q3_2_captioner.py` (reads results) |
 | Table 7: MLP vs CNN encoder, frozen vs trained, class mention | `scripts/part3/q3_3_analysis.py` |
 | Table 8: greedy decoding vs beam search | `scripts/part3/q3_4_beam.py` |
-| Q3.4 and Q4.2: BLEU-4 of a human caption against the other four references, and of our captioners scored the same way | `scripts/part3/q3_4_human_bleu.py` (reads results) |
+| Q3.4 and Q4.2: BLEU-4 of a human caption against the other four references, and of our captioners (greedy, and beam 5 for Q3.4) scored the same way | `scripts/part3/q3_4_human_bleu.py` (reads results) |
 
 The Q3.2 steps start from the Q2.5 CNN (`checkpoints/part2/q2_5_cnn_search/`). Each step trains a few changes to the model chosen by the step before it, with seeds 0, 1 and 2, and saves the one it keeps in `results/part3/q3_2_choices/` for the next step. The rule is in `choose_winner` in `src/part3/explore.py`: the option with the highest mean validation BLEU-4 wins. `q3_3_analysis.py` needs the Q2.2 MLP checkpoints for its MLP encoders.
 

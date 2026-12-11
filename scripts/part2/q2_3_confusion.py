@@ -49,13 +49,17 @@ for count, index in zip(top.values.tolist(), top.indices.tolist()):
     print(f"most confused: {true_class} -> {predicted_class} ({count} of {total})")
 
 # the matrix as an image, each row divided by its total
-fig, ax = plt.subplots(figsize=(6, 5))
-image = ax.imshow(cm.float() / cm.sum(1, keepdim=True), cmap="Blues")
-ax.set_xticks(range(len(CLASSES)), CLASSES, rotation=45, ha="right")
-ax.set_yticks(range(len(CLASSES)), CLASSES)
+# (a small figure, so the labels stay readable at a third of the page width)
+# the columns get the first three letters of each class, so the figure is not taller than wide
+short_names = []
+for name in CLASSES:
+    short_names.append(name[:3])
+fig, ax = plt.subplots(figsize=(3.2, 2.6))
+ax.imshow(cm.float() / cm.sum(1, keepdim=True), cmap="Blues")
+ax.set_xticks(range(len(CLASSES)), short_names, rotation=90, fontsize=9)
+ax.set_yticks(range(len(CLASSES)), CLASSES, fontsize=9)
 ax.set_xlabel("predicted")
 ax.set_ylabel("true")
-fig.colorbar(image)
 fig.tight_layout()
 
 path = REPO_ROOT / "figures" / "part2" / "q2_3_confusion.pdf"

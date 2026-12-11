@@ -60,44 +60,73 @@ def train(run_name, changes):
     return runs_of(EXPERIMENT, run_name)
 
 
-# mean and std of one metric over the seeds of a run
+# Mean and std of one metric over the seeds of a run.
 def stat(runs, key):
-    return mean_std([r["metrics"][key] for r in runs])
+    values = []
+    for run in runs:
+        values.append(run["metrics"][key])
+    return mean_std(values)
 
 
-# The best of several runs with the rule of Q3.2: the best mean val BLEU-4; options less than one std
-# below it are tied, and ties go to the lower val perplexity (if the gap is larger than the stds),
-# then to fewer trained parameters.
+# The best of several runs: the highest mean val BLEU-4 wins, but runs less than one std below it count
+# as tied with it. Among the tied runs a clearly lower val perplexity (a gap larger than the two stds)
+# wins, and otherwise the run with the fewest trained parameters.
 def choose(candidates):
-    best = max(candidates, key=lambda name: stat(candidates[name], "best_val_bleu")[0])
-    best_mean, best_std = stat(candidates[best], "best_val_bleu")
+    # the highest mean val BLEU-4 (the first one on an exact tie)
+    best = None
+    best_mean = None
+    for name in candidates:
+        mean, _ = stat(candidates[name], "best_val_bleu")
+        if best is None or mean > best_mean:
+            best = name
+            best_mean = mean
+    _, best_std = stat(candidates[best], "best_val_bleu")
+
+    # the runs tied with it
     tied = []
     for name in candidates:
-        if stat(candidates[name], "best_val_bleu")[0] >= best_mean - best_std:
+        mean, _ = stat(candidates[name], "best_val_bleu")
+        if mean >= best_mean - best_std:
             tied.append(name)
 
-    def tie_key(name):
-        ppl, ppl_std = stat(candidates[name], "val_perplexity")
-        return (ppl, candidates[name][0]["num_params"])
-
-    lowest = min(tied, key=tie_key)
+    # the tied run with the lowest val perplexity (then the fewest parameters)
+    lowest = None
+    lowest_key = None
+    for name in tied:
+        ppl, _ = stat(candidates[name], "val_perplexity")
+        key = (ppl, candidates[name][0]["num_params"])
+        if lowest is None or key < lowest_key:
+            lowest = name
+            lowest_key = key
     best_ppl, best_ppl_std = stat(candidates[best], "val_perplexity")
     low_ppl, low_ppl_std = stat(candidates[lowest], "val_perplexity")
     if best_ppl - low_ppl > best_ppl_std + low_ppl_std:
         return lowest
-    # perplexities tied too: fewest trained parameters
-    return min(tied, key=lambda name: candidates[name][0]["num_params"])
+
+    # perplexities tied too: the fewest trained parameters
+    smallest = None
+    for name in tied:
+        params = candidates[name][0]["num_params"]
+        if smallest is None or params < candidates[smallest][0]["num_params"]:
+            smallest = name
+    return smallest
 
 
+# Print one row per run of a step: val BLEU-4, val perplexity, best epochs and trained parameters.
 def print_rows(title, candidates):
-    print(f"\n{title}\n| run | val BLEU-4 | val perplexity | best epochs | trained params |\n|---|---|---|---|---|")
+    print(f"\n{title}")
+    print("| run | val BLEU-4 | val perplexity | best epochs | trained params |")
+    print("|---|---|---|---|---|")
     for name in candidates:
         runs = candidates[name]
-        bleu = stat(runs, "best_val_bleu")
-        ppl = stat(runs, "val_perplexity")
-        epochs = ",".join(str(r["metrics"]["best_epoch"]) for r in runs)
-        print(f"| {name} | {bleu[0]:.2f} ± {bleu[1]:.2f} | {ppl[0]:.2f} ± {ppl[1]:.2f} | {epochs} "
-              f"| {runs[0]['num_params']:,} |")
+        bleu_mean, bleu_std = stat(runs, "best_val_bleu")
+        ppl_mean, ppl_std = stat(runs, "val_perplexity")
+        epochs = []
+        for run in runs:
+            epochs.append(str(run["metrics"]["best_epoch"]))
+        line = f"| {name} | {bleu_mean:.2f} ± {bleu_std:.2f} | {ppl_mean:.2f} ± {ppl_std:.2f} "
+        line += f"| {','.join(epochs)} | {runs[0]['num_params']:,} |"
+        print(line)
 
 
 # step 1: number of blocks
@@ -130,14 +159,23 @@ print("\n| decoder | val BLEU-4 | test BLEU-4 | val perplexity | test perplexity
       "| total params | s per epoch | epochs | training time (min) |")
 print("|---|---|---|---|---|---|---|---|---|---|")
 for name, runs in [("GRU (Q3.2)", gru), (f"Transformer {best}", runs_of(EXPERIMENT, best))]:
-    seconds = [sum(r["metrics"]["epoch_seconds"]) / len(r["metrics"]["epoch_seconds"]) for r in runs]
-    epochs = [len(r["metrics"]["epoch_seconds"]) for r in runs]
-    minutes = [sum(r["metrics"]["epoch_seconds"]) / 60 for r in runs]
+    # time per epoch, number of epochs and total training time of each seed
+    seconds = []
+    epochs = []
+    minutes = []
+    for run in runs:
+        epoch_seconds = run["metrics"]["epoch_seconds"]
+        seconds.append(sum(epoch_seconds) / len(epoch_seconds))
+        epochs.append(str(len(epoch_seconds)))
+        minutes.append(sum(epoch_seconds) / 60)
+    seconds_mean, _ = mean_std(seconds)
+    minutes_mean, _ = mean_std(minutes)
+
     line = f"| {name} "
     for key in ["best_val_bleu", "test_bleu", "val_perplexity", "test_perplexity"]:
-        m, s = stat(runs, key)
-        line += f"| {m:.2f} ± {s:.2f} "
+        mean, std = stat(runs, key)
+        line += f"| {mean:.2f} ± {std:.2f} "
     line += f"| {runs[0]['num_params']:,} | {runs[0]['num_params_total']:,} "
-    line += f"| {mean_std(seconds)[0]:.1f} | {','.join(str(e) for e in epochs)} | {mean_std(minutes)[0]:.1f} |"
+    line += f"| {seconds_mean:.1f} | {','.join(epochs)} | {minutes_mean:.1f} |"
     print(line)
 print(f"(device: {runs[0]['device']}; the seconds per epoch include generating the 1,000 val captions)")

@@ -140,7 +140,8 @@ def save_choice(step, winner, candidates):
 def load_choice(step):
     path = CHOICES_DIR / (step + ".json")
     if not path.exists():
-        raise FileNotFoundError(f"no winner saved for step {step!r}: run scripts/part3/q3_2_explore_{step}.py first")
+        message = f"no winner saved for step {step!r}: run scripts/part3/q3_2_explore_{step}.py first"
+        raise FileNotFoundError(message)
     with open(path) as f:
         return json.load(f)
 

@@ -42,7 +42,8 @@ labels = data["test"]["labels"]
 def caption_with_attention(image):
     state = model.start(image.unsqueeze(0))
     token = torch.tensor([vocab.bos_id])
-    words, maps = [], []
+    words = []
+    maps = []
     for _ in range(30):
         scores, state = model.step(token, state)
         token = scores.argmax(dim=1)
@@ -57,8 +58,11 @@ def caption_with_attention(image):
 
 # drawn at its size in the report: the full text width, one tile = 0.88 inches, fonts about 7 pt
 TILE = 0.88
-fig, axes = plt.subplots(len(CLASSES_SHOWN), WORDS_SHOWN + 1, figsize=(TILE * (WORDS_SHOWN + 1), (TILE + 0.15) * len(CLASSES_SHOWN)))
+rows = len(CLASSES_SHOWN)
+columns = WORDS_SHOWN + 1
+fig, axes = plt.subplots(rows, columns, figsize=(TILE * columns, (TILE + 0.15) * rows))
 for row, name in enumerate(CLASSES_SHOWN):
+    # the first test image of this class
     i = (labels == CLASSES.index(name)).nonzero()[0].item()
     pixels = data["test"]["images"][i].float() / 255                 # (3, 64, 64) in [0, 1]
     standardized = (pixels - mean.view(3, 1, 1)) / std.view(3, 1, 1)

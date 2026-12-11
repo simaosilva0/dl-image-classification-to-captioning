@@ -44,14 +44,14 @@ resnet_rnn_settings["init_hidden"] = "linear"
 resnet_gru = train_run(EXPERIMENT, "resnet50_gru", resnet_rnn_settings)
 
 # the Transformer decoder chosen in Q4.1 on the ResNet
-transformer_settings = settings(runs_of(*TRANSFORMER)[0]["config"])
+transformer_settings = settings(runs_of(TRANSFORMER[0], TRANSFORMER[1])[0]["config"])
 resnet_transformer = train_run(EXPERIMENT, "resnet50_transformer", changed(transformer_settings, RESNET))
 
 data, _, _ = get_data()
 labels = data["test"]["labels"]
 rows = [
-    ("our CNN (Q2.5) + GRU", runs_of(*RNN)),
-    ("our CNN (Q2.5) + Transformer", runs_of(*TRANSFORMER)),
+    ("our CNN (Q2.5) + GRU", runs_of(RNN[0], RNN[1])),
+    ("our CNN (Q2.5) + Transformer", runs_of(TRANSFORMER[0], TRANSFORMER[1])),
     ("ResNet-50 (ImageNet) + GRU", resnet_gru),
     ("ResNet-50 (ImageNet) + Transformer", resnet_transformer),
 ]
@@ -61,24 +61,44 @@ print("|---|---|---|---|---|---|---|---|---|---|")
 for name, runs in rows:
     line = f"| {name} "
     for key in ["best_val_bleu", "test_bleu", "val_perplexity", "test_perplexity"]:
-        m, s = mean_std([r["metrics"][key] for r in runs])
-        line += f"| {m:.2f} ± {s:.2f} "
+        values = []
+        for run in runs:
+            values.append(run["metrics"][key])
+        mean, std = mean_std(values)
+        line += f"| {mean:.2f} ± {std:.2f} "
+
+    # how often the test captions name the class of the image
     mention = []
-    for r in runs:
-        captions = [caption.split() for caption in r["test_captions"]]
+    for run in runs:
+        captions = []
+        for caption in run["test_captions"]:
+            captions.append(caption.split())
         mention.append(100 * class_mention_accuracy(captions, labels))
-    m, s = mean_std(mention)
-    line += f"| {m:.1f} ± {s:.1f} "
-    seconds = [sum(r["metrics"]["epoch_seconds"]) / len(r["metrics"]["epoch_seconds"]) for r in runs]
-    minutes = [sum(r["metrics"]["epoch_seconds"]) / 60 for r in runs]
+    mean, std = mean_std(mention)
+    line += f"| {mean:.1f} ± {std:.1f} "
+
+    # time per epoch and total training time
+    seconds = []
+    minutes = []
+    for run in runs:
+        epoch_seconds = run["metrics"]["epoch_seconds"]
+        seconds.append(sum(epoch_seconds) / len(epoch_seconds))
+        minutes.append(sum(epoch_seconds) / 60)
+    seconds_mean, _ = mean_std(seconds)
+    minutes_mean, _ = mean_std(minutes)
     line += f"| {runs[0]['num_params']:,} | {runs[0]['num_params_total']:,} "
-    line += f"| {mean_std(seconds)[0]:.1f} | {mean_std(minutes)[0]:.1f} |"
+    line += f"| {seconds_mean:.1f} | {minutes_mean:.1f} |"
     print(line)
 
 # greedy captions of seed 0 for the 8 test images of the Q3.2 figure, our CNN vs the ResNet (GRU)
 print("\n| test image | class | our CNN + GRU | ResNet-50 + GRU |\n|---|---|---|---|")
-ours = [r for r in runs_of(*RNN) if r["seed"] == 0][0]
-theirs = [r for r in resnet_gru if r["seed"] == 0][0]
+# the seed 0 run of each
+for run in runs_of(RNN[0], RNN[1]):
+    if run["seed"] == 0:
+        ours = run
+for run in resnet_gru:
+    if run["seed"] == 0:
+        theirs = run
 for i in [9, 3, 1, 8, 2, 6, 0, 11]:
     print(f"| {i} | {CLASSES[labels[i]]} "
           f"| {ours['test_captions'][i]} | {theirs['test_captions'][i]} |")

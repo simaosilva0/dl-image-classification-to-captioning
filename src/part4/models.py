@@ -180,6 +180,8 @@ class HalfPrecision(nn.Module):
         return y.float()
 
 
+# A torchvision ResNet pretrained on ImageNet, laid out like our CNN (ending in a placeholder linear
+# layer), so the captioners can use it as their image encoder.
 class PretrainedResNet(nn.Module):
 
     def __init__(self, name, mean, std, size=224):

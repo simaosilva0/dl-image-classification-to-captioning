@@ -145,16 +145,49 @@ plt.close(fig)
 print(f"saved {path.relative_to(REPO_ROOT)}")
 
 # statistics of the test captions of seed 0, for the typical errors
-hyps = [caption.split() for caption in seed0["test_captions"]]
-refs = [[tokenize(c) for c in captions] for captions in data["test"]["captions"]]
-print(f"\ntest captions (seed 0): {len(set(seed0['test_captions']))} distinct out of {len(hyps)}; "
-      f"mean length {sum(len(h) for h in hyps) / len(hyps):.2f} tokens "
-      f"(references {sum(len(r) for rs in refs for r in rs) / (5 * len(refs)):.2f}); "
-      f"{sum(h.count('<unk>') for h in hyps)} <unk>")
+hyps = []
+for caption in seed0["test_captions"]:
+    hyps.append(caption.split())
+# the 5 tokenized references of each test image
+refs = []
+for captions in data["test"]["captions"]:
+    image_refs = []
+    for caption in captions:
+        image_refs.append(tokenize(caption))
+    refs.append(image_refs)
+
+# lengths and <unk> count
+hyp_tokens = 0
+unk_count = 0
+for h in hyps:
+    hyp_tokens += len(h)
+    unk_count += h.count("<unk>")
+ref_tokens = 0
+for image_refs in refs:
+    for r in image_refs:
+        ref_tokens += len(r)
+distinct = len(set(seed0["test_captions"]))
+line = f"\ntest captions (seed 0): {distinct} distinct out of {len(hyps)}; "
+line += f"mean length {hyp_tokens / len(hyps):.2f} tokens "
+line += f"(references {ref_tokens / (5 * len(refs)):.2f}); "
+line += f"{unk_count} <unk>"
+print(line)
 print("most repeated:", Counter(seed0["test_captions"]).most_common(3))
-# words in many more generated captions than in the references of the same images
-in_generated = Counter(w for h in hyps for w in set(h))
-in_references = Counter(w for rs in refs for w in set(t for r in rs for t in r))
+
+# words in many more generated captions than in the references of the same images:
+# for each word, the number of captions that use it, and the number of images whose references use it
+in_generated = Counter()
+for h in hyps:
+    for w in set(h):
+        in_generated[w] += 1
+in_references = Counter()
+for image_refs in refs:
+    words = set()
+    for r in image_refs:
+        for w in r:
+            words.add(w)
+    for w in words:
+        in_references[w] += 1
 over = []
 for w in in_generated:
     if in_generated[w] >= 15 and in_generated[w] >= 2 * in_references[w] and w != "<unk>":

@@ -82,10 +82,14 @@ def initial_model(result):
 
 
 # Draw each row of `weights` (n, 3 * 64 * 64) as a 64 x 64 colour image and save the figure.
-def show_weight_images(weights, titles, filename, columns=8):
+# Each image is `tile` inches wide, its size in the report, and `titles` can be None (no titles).
+def show_weight_images(weights, titles, filename, columns=8, tile=0.44):
     n = len(weights)
     rows = (n + columns - 1) // columns
-    fig, axes = plt.subplots(rows, columns, figsize=(1.6 * columns, 1.8 * rows), squeeze=False)
+    title_height = 0
+    if titles is not None:
+        title_height = 0.13
+    fig, axes = plt.subplots(rows, columns, figsize=(tile * columns, (tile + title_height) * rows), squeeze=False)
     axes = axes.flatten()
     for ax in axes:
         ax.axis("off")
@@ -96,11 +100,16 @@ def show_weight_images(weights, titles, filename, columns=8):
         image = (image - image.min()) / (image.max() - image.min())
         # imshow wants (H, W, 3)
         axes[i].imshow(image.permute(1, 2, 0))
-        axes[i].set_title(titles[i], fontsize=8)
+        if titles is not None:
+            axes[i].set_title(titles[i], fontsize=6.5, pad=1.5)
 
-    fig.tight_layout()
+    # almost no margins: the figure is placed at its real size in the report
+    fig.subplots_adjust(left=0.01, right=0.99, bottom=0.01, top=0.99, wspace=0.06, hspace=0.06)
+    if titles is not None:
+        fig.subplots_adjust(top=1 - 0.1 / rows, hspace=0.25)
     path = REPO_ROOT / "figures" / filename
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path)
+    # 300 dpi: at the default 100 dpi the 64 x 64 images would be stored with fewer pixels than they have
+    fig.savefig(path, dpi=300)
     plt.close(fig)
     return path

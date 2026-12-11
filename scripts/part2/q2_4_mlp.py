@@ -24,7 +24,7 @@ MLP_EXPERIMENT = "part2/q2_2_best"
 PERMUTED_EXPERIMENT = "part2/q2_4_permuted"
 PERMUTE_SEED = 0                                  # the same pixel order is used for the CNN
 SHIFTS = [0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32]   # the same shifts as in q2_5_cnn.py
-NUM_UNITS = 16                                    # hidden units to draw
+NUM_UNITS = 12                                    # hidden units to draw
 
 
 # The results (one per seed) of the run with the best mean validation accuracy.
@@ -78,10 +78,8 @@ if has_checkpoint(mlp[0]):
     weights = learned_first_layer(mlp[0])
     # the hidden units whose weights changed most
     strongest = weights.norm(dim=1).topk(NUM_UNITS).indices
-    titles = []
-    for unit in strongest.tolist():
-        titles.append(f"unit {unit}")
-    print("saved", show_weight_images(weights[strongest], titles, "part2/q2_4_mlp_units.pdf"))
+    # no titles: the unit numbers mean nothing to the reader
+    print("saved", show_weight_images(weights[strongest], None, "part2/q2_4_mlp_units.pdf", columns=6))
 else:
     print("no checkpoint of the best MLP on this machine: skipping its hidden units")
 

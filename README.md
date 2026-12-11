@@ -2,6 +2,8 @@
 
 Deep Learning course project (IST, 2026-27), group 9: Tomás Martins, Simão Silva and Simão Silveira.
 
+The report is `deliverable/report.pdf`.
+
 Part 2 trains a linear classifier, an MLP and a CNN on 10 image classes. Part 3 uses the CNN as the encoder of a captioner with a GRU decoder. Part 4 (bonus) tries a Transformer decoder and a pretrained ResNet-50 encoder. Everything is in PyTorch.
 
 ## Setup

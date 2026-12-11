@@ -5,7 +5,8 @@
 #   step 2: dropout 0.1 or 0.3 for the best number of blocks
 # Then the chosen Transformer is compared with our best RNN captioner (the final GRU of Q3.2, trained
 # again here as run "gru" so that both training times are measured on the same machine), and with
-# the same GRU on the frozen CNN (the Q3.2 model before step 6, so that only the decoder changes):
+# the same GRU on the frozen CNN (the Q3.2 model before step 6, so that only the decoder changes,
+# also trained again here as run "gru_frozen"):
 # BLEU-4 and perplexity on validation and test, parameters, and training time.
 # The chosen Transformer is saved in results/part4/q4_1_choice.json.
 #     python scripts/part4/q4_1_transformer.py
@@ -155,10 +156,9 @@ with open(CHOICE_PATH, "w") as f:
 # comparison of the training time
 gru = train_run(EXPERIMENT, "gru", final_model()["settings"])
 
-# the same GRU on the frozen CNN: the Q3.2 model before step 6 fine-tuned the encoder (its runs come
-# from Q3.2, so its time per epoch was measured in another session)
-frozen_choice = load_choice("dropout")
-gru_frozen = runs_of(frozen_choice["experiment"], frozen_choice["run_name"])
+# the same GRU on the frozen CNN: the Q3.2 model before step 6 fine-tuned the encoder, also
+# retrained here so that its time per epoch is measured on the same machine
+gru_frozen = train_run(EXPERIMENT, "gru_frozen", load_choice("dropout")["settings"])
 
 # the chosen Transformer against our best RNN captioner
 print("\n| decoder | val BLEU-4 | test BLEU-4 | val perplexity | test perplexity | trained params "

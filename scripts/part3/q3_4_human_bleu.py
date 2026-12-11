@@ -54,6 +54,7 @@ print(f"human captions: {human:.2f} BLEU-4 against the other four references")
 final = final_model()
 models = [
     ("our CNN + GRU (Q3.2)", final["experiment"], final["run_name"]),
+    ("our frozen CNN + GRU (Q4.1, Q4.2)", "part4/q4_1_transformer", "gru_frozen"),
     ("our CNN + Transformer (Q4.1)", "part4/q4_1_transformer", "L2_p0.3"),
     ("ResNet-50 + GRU (Q4.2)", "part4/q4_2_pretrained", "resnet50_gru"),
     ("ResNet-50 + Transformer (Q4.2)", "part4/q4_2_pretrained", "resnet50_transformer"),

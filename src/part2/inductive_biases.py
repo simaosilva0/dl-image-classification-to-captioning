@@ -88,7 +88,7 @@ def show_weight_images(weights, titles, filename, columns=8, tile=0.44):
     rows = (n + columns - 1) // columns
     title_height = 0
     if titles is not None:
-        title_height = 0.13
+        title_height = 0.15
     fig, axes = plt.subplots(rows, columns, figsize=(tile * columns, (tile + title_height) * rows), squeeze=False)
     axes = axes.flatten()
     for ax in axes:
@@ -101,7 +101,7 @@ def show_weight_images(weights, titles, filename, columns=8, tile=0.44):
         # imshow wants (H, W, 3)
         axes[i].imshow(image.permute(1, 2, 0))
         if titles is not None:
-            axes[i].set_title(titles[i], fontsize=6.5, pad=1.5)
+            axes[i].set_title(titles[i], fontsize=7.5, pad=1.5)
 
     # almost no margins: the figure is placed at its real size in the report
     fig.subplots_adjust(left=0.01, right=0.99, bottom=0.01, top=0.99, wspace=0.06, hspace=0.06)

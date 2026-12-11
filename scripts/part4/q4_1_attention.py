@@ -55,7 +55,9 @@ def caption_with_attention(image):
     return words, maps
 
 
-fig, axes = plt.subplots(len(CLASSES_SHOWN), WORDS_SHOWN + 1, figsize=(1.6 * (WORDS_SHOWN + 1), 1.9 * len(CLASSES_SHOWN)))
+# drawn at its size in the report: the full text width, one tile = 0.88 inches, fonts about 7 pt
+TILE = 0.88
+fig, axes = plt.subplots(len(CLASSES_SHOWN), WORDS_SHOWN + 1, figsize=(TILE * (WORDS_SHOWN + 1), (TILE + 0.15) * len(CLASSES_SHOWN)))
 for row, name in enumerate(CLASSES_SHOWN):
     i = (labels == CLASSES.index(name)).nonzero()[0].item()
     pixels = data["test"]["images"][i].float() / 255                 # (3, 64, 64) in [0, 1]
@@ -64,7 +66,7 @@ for row, name in enumerate(CLASSES_SHOWN):
     print(f"test {i} ({name}): {' '.join(words)}")
 
     axes[row, 0].imshow(pixels.permute(1, 2, 0))
-    axes[row, 0].set_title(f"test {i} ({name})", fontsize=8)
+    axes[row, 0].set_title(f"test {i} ({name})", fontsize=7, pad=2)
     for col in range(1, WORDS_SHOWN + 1):
         ax = axes[row, col]
         if col - 1 < len(words):
@@ -73,13 +75,14 @@ for row, name in enumerate(CLASSES_SHOWN):
                                       align_corners=False)[0, 0]
             ax.imshow(pixels.permute(1, 2, 0))
             ax.imshow(attention, cmap="jet", alpha=0.5)
-            ax.set_title(words[col - 1], fontsize=9)
+            ax.set_title(words[col - 1], fontsize=7.5, pad=2)
     for ax in axes[row]:
         ax.set_xticks([])
         ax.set_yticks([])
         ax.axis("off")
-fig.tight_layout()
+fig.subplots_adjust(left=0.005, right=0.995, bottom=0.005, top=0.96, wspace=0.04, hspace=0.2)
 path = REPO_ROOT / "figures" / "part4" / "q4_1_attention.pdf"
 path.parent.mkdir(parents=True, exist_ok=True)
-fig.savefig(path)
+# 300 dpi so the 64 x 64 images keep their pixels at this size
+fig.savefig(path, dpi=300)
 print(f"saved {path.relative_to(REPO_ROOT)}")

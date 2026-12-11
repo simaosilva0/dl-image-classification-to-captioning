@@ -64,7 +64,9 @@ print(f"{runs[0]['num_params']:,} parameters, vocabulary {runs[0]['vocab_size']}
       f"{first_epoch_seconds / len(runs):.1f} s per epoch ({runs[0]['device']})")
 
 # loss and perplexity curves (perplexity = exp(loss per token)), and the val BLEU-4 per epoch
-fig, axes = plt.subplots(1, 3, figsize=(13, 3.5))
+# drawn at its size in the report (the full text width, fonts about 7 pt)
+plt.rcParams["font.size"] = 7.5
+fig, axes = plt.subplots(1, 3, figsize=(6.3, 2.1))
 for run in runs:
     metrics = run["metrics"]
     seed = run["seed"]
@@ -78,23 +80,26 @@ for run in runs:
         val_perplexity.append(math.exp(loss))
 
     # the first line picks a colour, the other lines of the same seed reuse it
-    lines = axes[0].plot(epochs, metrics["train_loss"], label=f"train, seed {seed}")
+    lines = axes[0].plot(epochs, metrics["train_loss"])
     color = lines[0].get_color()
-    axes[0].plot(epochs, metrics["val_loss"], "--", color=color, label=f"val, seed {seed}")
-    axes[1].plot(epochs, train_perplexity, color=color)
+    axes[0].plot(epochs, metrics["val_loss"], "--", color=color)
+    axes[1].plot(epochs, train_perplexity, color=color, label=f"seed {seed}")
     axes[1].plot(epochs, val_perplexity, "--", color=color)
     axes[2].plot(epochs, metrics["val_bleu"], color=color)
     # a dot on the best epoch
     best_epoch = metrics["best_epoch"]
     axes[2].plot(best_epoch, metrics["val_bleu"][best_epoch - 1], "o", color=color)
 
-y_labels = ["loss (cross-entropy per token)", "perplexity", "val BLEU-4 (dot = best epoch)"]
+y_labels = ["loss (per token)", "perplexity", "val BLEU-4"]
 for i in range(3):
     axes[i].set_xlabel("epoch")
     axes[i].set_ylabel(y_labels[i])
     axes[i].grid(alpha=0.3)
-axes[0].legend(fontsize=7)
-fig.tight_layout()
+# solid = training, dashed = validation (said in the caption); the legend only names the seeds
+axes[1].legend(fontsize=6.5)
+fig.tight_layout(pad=0.3)
+# tight_layout leaves the first y label slightly outside the figure: move the plots right a bit
+fig.subplots_adjust(left=0.09)
 path = REPO_ROOT / "figures" / "part3" / "q3_2_curves.pdf"
 path.parent.mkdir(parents=True, exist_ok=True)
 fig.savefig(path)
@@ -114,7 +119,7 @@ labels = data["test"]["labels"]
 
 examples = EXAMPLES
 
-fig, axes = plt.subplots(2, 4, figsize=(10, 7.2))
+fig, axes = plt.subplots(2, 4, figsize=(6.3, 4.6))
 axes = axes.flatten()
 print("\n| test image | class | generated (seed 0) | first reference |\n|---|---|---|---|")
 for j in range(len(examples)):
@@ -126,14 +131,14 @@ for j in range(len(examples)):
 
     # imshow wants (H, W, 3)
     ax.imshow(data["test"]["images"][i].permute(1, 2, 0))
-    ax.set_title(f"test {i} ({CLASSES[labels[i]]})", fontsize=9)
+    ax.set_title(f"test {i} ({CLASSES[labels[i]]})", fontsize=7.5, pad=2)
     # a non-breaking space keeps the final "." on the line of the last word
     generated = generated.replace(" .", "\u00a0.")
-    text = textwrap.fill("ours: " + generated, 34) + "\n\n" + textwrap.fill("ref: " + reference, 34)
-    ax.set_xlabel(text, fontsize=8, loc="left")
+    text = textwrap.fill("ours: " + generated, 30) + "\n" + textwrap.fill("ref: " + reference, 30)
+    ax.set_xlabel(text, fontsize=7, loc="left", labelpad=2)
     ax.set_xticks([])
     ax.set_yticks([])
-fig.tight_layout(h_pad=1.5)
+fig.tight_layout(pad=0.2, h_pad=0.6, w_pad=0.6)
 path = REPO_ROOT / "figures" / "part3" / "q3_2_examples.pdf"
 fig.savefig(path)
 plt.close(fig)

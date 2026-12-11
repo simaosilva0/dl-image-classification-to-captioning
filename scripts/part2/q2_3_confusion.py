@@ -48,18 +48,18 @@ for count, index in zip(top.values.tolist(), top.indices.tolist()):
     predicted_class = CLASSES[index % len(CLASSES)]
     print(f"most confused: {true_class} -> {predicted_class} ({count} of {total})")
 
-# the matrix as an image, each row divided by its total, drawn at its size in the report (2 inches
+# the matrix as an image, each row divided by its total, drawn at its size in the report (2.5 inches
 # wide); the classes get their first three letters so the labels fit
 short_names = []
 for name in CLASSES:
     short_names.append(name[:3])
-fig, ax = plt.subplots(figsize=(1.9, 1.6))
+fig, ax = plt.subplots(figsize=(2.5, 2.2))
 ax.imshow(cm.float() / cm.sum(1, keepdim=True), cmap="Blues")
-ax.set_xticks(range(len(CLASSES)), short_names, rotation=90, fontsize=6.5)
-ax.set_yticks(range(len(CLASSES)), short_names, fontsize=6.5)
+ax.set_xticks(range(len(CLASSES)), short_names, rotation=90, fontsize=7)
+ax.set_yticks(range(len(CLASSES)), short_names, fontsize=7)
 ax.tick_params(length=2, pad=1.5)
-ax.set_xlabel("predicted", fontsize=7, labelpad=2)
-ax.set_ylabel("true", fontsize=7, labelpad=2)
+ax.set_xlabel("predicted", fontsize=7.5, labelpad=2)
+ax.set_ylabel("true", fontsize=7.5, labelpad=2)
 fig.tight_layout(pad=0.2)
 
 path = REPO_ROOT / "figures" / "part2" / "q2_3_confusion.pdf"

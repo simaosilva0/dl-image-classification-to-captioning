@@ -41,5 +41,5 @@ print(f"test accuracy:       {test_mean:.2f} ± {test_std:.2f}%")
 
 # drawn at its size in the report (next to the table); the caption gives the title
 path = plot_learning_curves(EXPERIMENT, best, "part2/q2_1_linear_curves.pdf",
-                            figsize=(3.7, 1.35), font_size=7)
+                            figsize=(3.85, 1.85), font_size=7.5)
 print(f"saved {path}")

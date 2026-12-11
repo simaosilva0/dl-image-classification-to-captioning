@@ -25,6 +25,7 @@ PERMUTED_EXPERIMENT = "part2/q2_4_permuted"
 PERMUTE_SEED = 0                                  # the same pixel order is used for the CNN
 SHIFTS = [0, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32]   # the same shifts as in q2_5_cnn.py
 NUM_UNITS = 12                                    # hidden units to draw
+TILE = 0.66                                       # width of one weight image in the report (inches)
 
 
 # The results (one per seed) of the run with the best mean validation accuracy.
@@ -69,7 +70,7 @@ mlp_name = mlp[0]["run_name"]
 # 1. first-layer weights as images (seed 0 of each model)
 if has_checkpoint(linear[0]):
     templates = learned_first_layer(linear[0])
-    path = show_weight_images(templates, CLASSES, "part2/q2_4_linear_templates.pdf", columns=5)
+    path = show_weight_images(templates, CLASSES, "part2/q2_4_linear_templates.pdf", columns=5, tile=TILE)
     print("saved", path)
 else:
     print("no checkpoint of the linear baseline on this machine: skipping its templates")
@@ -79,7 +80,7 @@ if has_checkpoint(mlp[0]):
     # the hidden units whose weights changed most
     strongest = weights.norm(dim=1).topk(NUM_UNITS).indices
     # no titles: the unit numbers mean nothing to the reader
-    print("saved", show_weight_images(weights[strongest], None, "part2/q2_4_mlp_units.pdf", columns=6))
+    print("saved", show_weight_images(weights[strongest], None, "part2/q2_4_mlp_units.pdf", columns=4, tile=TILE))
 else:
     print("no checkpoint of the best MLP on this machine: skipping its hidden units")
 

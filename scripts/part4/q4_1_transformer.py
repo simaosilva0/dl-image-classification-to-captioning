@@ -4,8 +4,9 @@
 #   step 1: number of blocks 2, 3 or 4 (dropout 0.1)
 #   step 2: dropout 0.1 or 0.3 for the best number of blocks
 # Then the chosen Transformer is compared with our best RNN captioner (the final GRU of Q3.2, trained
-# again here as run "gru" so that both training times are measured on the same machine): BLEU-4 and
-# perplexity on validation and test, parameters, and training time.
+# again here as run "gru" so that both training times are measured on the same machine), and with
+# the same GRU on the frozen CNN (the Q3.2 model before step 6, so that only the decoder changes):
+# BLEU-4 and perplexity on validation and test, parameters, and training time.
 # The chosen Transformer is saved in results/part4/q4_1_choice.json.
 #     python scripts/part4/q4_1_transformer.py
 
@@ -17,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from part3.caption import DEFAULT_SEEDS, run_experiment
-from part3.explore import final_model, train_run
+from part3.explore import final_model, load_choice, train_run
 from results import RESULTS_DIR, load_results, mean_std
 
 EXPERIMENT = "part4/q4_1_transformer"
@@ -154,11 +155,18 @@ with open(CHOICE_PATH, "w") as f:
 # comparison of the training time
 gru = train_run(EXPERIMENT, "gru", final_model()["settings"])
 
+# the same GRU on the frozen CNN: the Q3.2 model before step 6 fine-tuned the encoder (its runs come
+# from Q3.2, so its time per epoch was measured in another session)
+frozen_choice = load_choice("dropout")
+gru_frozen = runs_of(frozen_choice["experiment"], frozen_choice["run_name"])
+
 # the chosen Transformer against our best RNN captioner
 print("\n| decoder | val BLEU-4 | test BLEU-4 | val perplexity | test perplexity | trained params "
       "| total params | s per epoch | epochs | training time (min) |")
 print("|---|---|---|---|---|---|---|---|---|---|")
-for name, runs in [("GRU (Q3.2)", gru), (f"Transformer {best}", runs_of(EXPERIMENT, best))]:
+rows = [("GRU (Q3.2, fine-tuned CNN)", gru), ("GRU (Q3.2, frozen CNN)", gru_frozen)]
+rows.append((f"Transformer {best}", runs_of(EXPERIMENT, best)))
+for name, runs in rows:
     # time per epoch, number of epochs and total training time of each seed
     seconds = []
     epochs = []

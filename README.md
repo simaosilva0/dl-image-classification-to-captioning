@@ -2,8 +2,6 @@
 
 Deep Learning course project (IST, 2026-27), group 9: Tomás Martins, Simão Silva and Simão Silveira.
 
-The report is `deliverable/report.pdf`.
-
 Part 2 trains a linear classifier, an MLP and a CNN on 10 image classes. Part 3 uses the CNN as the encoder of a captioner with a GRU decoder. Part 4 (bonus) tries a Transformer decoder and a pretrained ResNet-50 encoder. Everything is in PyTorch.
 
 ## Setup
@@ -80,7 +78,6 @@ src/              shared code
 scripts/          one or more scripts per question
 results/          one JSON per run (config, learning curves, test scores)
 figures/          the figures of the report
-materials/        the project statement and the original skeleton
 ```
 
 Parts 2 and 3 use only `torch`, `matplotlib` and `tqdm` besides the skeleton. Part 4 also uses `torchvision` for the pretrained ResNet-50, which the statement allows in the bonus.

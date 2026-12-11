@@ -1,8 +1,8 @@
 # Q3.2: the final captioner, chosen on validation by the exploration scripts
 # (scripts/part3/q3_2_explore_*.py, run them first): the winner of the last step, read from
 # results/part3/q3_2_choices/encoder.json. Seeds 0, 1, 2: val/test BLEU-4 and perplexity, the loss and
-# perplexity curves (figures/part3/q3_2_curves.pdf), the greedy captions of seed 0 for the first test
-# image of 8 classes, 4 good and 4 bad (figures/part3/q3_2_examples.pdf), and statistics of the test
+# perplexity curves (figures/part3/q3_2_curves.pdf), the greedy captions of seed 0 for 8 chosen
+# test images, 4 good and 4 bad (figures/part3/q3_2_examples.pdf), and statistics of the test
 # captions for the typical errors. This script trains nothing.
 #     python scripts/part3/q3_2_captioner.py
 
@@ -101,8 +101,10 @@ fig.savefig(path)
 plt.close(fig)
 print(f"saved {path.relative_to(REPO_ROOT)}")
 
-# greedy captions of seed 0 for the first test image of 8 classes: 4 good cases, then 4 bad ones
-EXAMPLE_CLASSES = ["airplane", "bus", "cat", "dog", "elephant", "motorcycle", "train", "truck"]
+# greedy captions of seed 0 for 8 test images of 8 different classes, chosen by us among the first
+# images of each class: 4 good cases (airplane, bus, giraffe, train), then 4 bad ones (cat, dog,
+# motorcycle, truck)
+EXAMPLES = [9, 4, 20, 57, 1, 8, 6, 11]
 data, _, _ = get_data()
 for run in runs:
     if run["seed"] == 0:
@@ -110,12 +112,7 @@ for run in runs:
         break
 labels = data["test"]["labels"]
 
-# index of the first test image of each of those classes
-examples = []
-for name in EXAMPLE_CLASSES:
-    c = CLASSES.index(name)
-    first = (labels == c).nonzero()[0].item()
-    examples.append(first)
+examples = EXAMPLES
 
 fig, axes = plt.subplots(2, 4, figsize=(10, 7.2))
 axes = axes.flatten()
